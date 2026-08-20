@@ -93,7 +93,7 @@ app.use((req, res, next) => {
 
   // ALWAYS serve the app on the port specified in the environment variable PORT.
   // Default to 3000 locally (port 5000 is reserved by macOS AirPlay Receiver).
-  // On Replit, PORT is set automatically by the platform.
+  // Most PaaS hosts set PORT automatically.
   const port = parseInt(process.env.PORT || '3000', 10);
   server.listen(port, "0.0.0.0", () => {
     log(`serving on port ${port}`);

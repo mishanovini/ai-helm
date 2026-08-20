@@ -164,10 +164,21 @@ describe("getFamilyByModelId", () => {
 // ============================================================================
 
 describe("resolveAlias", () => {
-  it("should resolve aliases to default model IDs", () => {
-    expect(resolveAlias("gemini-pro")).toBe("gemini-3.1-pro-preview");
-    expect(resolveAlias("claude-sonnet")).toBe("claude-sonnet-4-6");
-    expect(resolveAlias("gpt")).toBe("gpt-5.2");
+  // Asserts the INVARIANT (an alias resolves to its own registry default), not a
+  // literal model ID. The previous version hardcoded IDs, so every model release
+  // broke this test and the pressure was to keep the registry stale rather than
+  // update the test.
+  it("should resolve every alias to that family's registered default", () => {
+    for (const family of getModelFamilies()) {
+      expect(resolveAlias(family.alias)).toBe(family.defaultModelId);
+    }
+  });
+
+  it("should have a non-empty default model ID for every family", () => {
+    for (const family of getModelFamilies()) {
+      expect(family.defaultModelId).toBeTruthy();
+      expect(family.idPattern.test(family.defaultModelId)).toBe(true);
+    }
   });
 
   it("should return raw model IDs unchanged (backwards compat)", () => {

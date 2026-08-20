@@ -1030,6 +1030,16 @@ export default function Router() {
             <p className="text-sm text-muted-foreground mt-1">
               Configure how prompts are routed to AI models. Rules are evaluated top-to-bottom; first match wins.
             </p>
+            {data && !data.config && (
+              <p
+                className="text-sm mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-amber-600 dark:text-amber-400"
+                data-testid="banner-unsaved-defaults"
+              >
+                These are the <strong>built-in default rules</strong>, not a saved
+                configuration. They are what the router runs right now. Edit and press
+                Save to store your own version.
+              </p>
+            )}
           </div>
           {canEdit && (
             <div className="flex gap-2">

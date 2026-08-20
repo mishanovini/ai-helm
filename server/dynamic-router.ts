@@ -10,6 +10,7 @@
 import { storage } from "./storage";
 import { GoogleGenAI } from "@google/genai";
 import OpenAI from "openai";
+import { openaiSamplingParams } from "./openai-params";
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import {
@@ -322,9 +323,14 @@ export async function loadConfig(
   return orgConfig ?? null;
 }
 
+/** Logged once per process so the warning does not repeat on every message. */
+let warnedUnpersistedConfig = false;
+
 /**
  * Evaluate routing rules against analysis results.
- * Returns null if routing cannot be determined (caller should fall back).
+ * Returns null only if routing genuinely cannot be determined (DB error, or no
+ * org). Absence of a SAVED config is not such a case — the built-in defaults are
+ * evaluated instead, so the rules shown in the UI are the rules that run.
  */
 export async function evaluateRules(
   ctx: RouterEvalContext,
@@ -335,16 +341,53 @@ export async function evaluateRules(
 
   try {
     const config = await loadConfig(orgId, userId);
-    if (!config) return null;
+
+    if (!config) {
+      // No PERSISTED config. Evaluate the built-in defaults in memory rather
+      // than returning null.
+      //
+      // Returning null here handed routing to selectOptimalModel's decision
+      // tree — a SECOND, separately-implemented set of defaults that has drifted
+      // from these rules. The two disagreed: getDefaultRules() sends moderate
+      // creative work to Claude Opus, while the decision tree sent it to
+      // Flash-Lite. Worse, GET /api/router/config returns these same defaults to
+      // the UI when nothing is saved, so the Router page displayed rules that
+      // the engine was not running. Evaluating them here makes the rules the
+      // user sees the rules that actually execute.
+      if (!warnedUnpersistedConfig) {
+        warnedUnpersistedConfig = true;
+        console.warn(
+          `[dynamic-router] No saved router config for org ${orgId} — evaluating ` +
+          `built-in defaults. Save the config from the Router page to customise it.`
+        );
+      }
+      const defaults = getDefaultRules();
+      return evaluateRulesInternal(defaults.rules, defaults.catchAll, ctx);
+    }
 
     return evaluateRulesInternal(
       config.rules as RouterRule[],
       config.catchAll as string[],
       ctx
     );
-  } catch {
-    // On any DB error, return null so caller falls back to hardcoded selection
-    return null;
+  } catch (error: any) {
+    // A thrown error means we could not READ the config (no DATABASE_URL, DB
+    // down, migration missing). Any saved customisation is unavailable, but the
+    // built-in defaults still are — and they are strictly better than dropping
+    // to the divergent decision tree. Log loudly; this is not normal operation.
+    console.error(
+      `[dynamic-router] Could not load router config for org ${orgId} — using ` +
+      `built-in defaults. Any SAVED customisation is NOT being applied. ` +
+      `Cause: ${error?.message ?? error}`
+    );
+    try {
+      const defaults = getDefaultRules();
+      return evaluateRulesInternal(defaults.rules, defaults.catchAll, ctx);
+    } catch {
+      // Defaults themselves could not be evaluated (e.g. no provider available
+      // for any listed model) — let the caller fall through.
+      return null;
+    }
   }
 }
 
@@ -499,8 +542,8 @@ async function callNLEditSingle(
     const completion = await openai.chat.completions.create({
       model: model.model,
       messages: [{ role: "user", content: prompt }],
-      temperature: 0.3,
-      max_tokens: 4000,
+      max_completion_tokens: 4000,
+      ...openaiSamplingParams(model.model, 0.3),
     });
     return completion.choices[0]?.message?.content || "";
   } else if (model.provider === "anthropic") {

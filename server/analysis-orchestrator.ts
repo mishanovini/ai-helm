@@ -1,5 +1,5 @@
 import { WebSocket } from "ws";
-import { runConsolidatedAnalysis } from "./consolidated-analysis";
+import { runConsolidatedAnalysis, buildDegradedAnalysis } from "./consolidated-analysis";
 import {
   optimizePrompt,
   tuneParameters,
@@ -183,18 +183,40 @@ export async function runAnalysisJob(
       }
 
       if (!analysis) {
-        sendUpdate("intent", "error", undefined, firstError.message);
-        sendUpdate("sentiment", "error", undefined, firstError.message);
-        sendUpdate("style", "error", undefined, firstError.message);
-        sendUpdate("security", "error", undefined, firstError.message);
-        sendUpdate("complete", "error", undefined, "Consolidated analysis failed");
-        return;
+        // Every provider failed. Degrade and CONTINUE — do not abort the request.
+        //
+        // Aborting here would be a regression: before 400/404/429 were rethrown,
+        // those errors degraded silently inside runConsolidatedAnalysis and the
+        // user still got an answer. Rethrowing is right (it lets the
+        // cross-provider retry above actually run), but the end state must still
+        // be "answer with reduced intelligence", not "no answer at all".
+        console.error(
+          `[analysis] All providers failed — continuing with degraded analysis. ` +
+          `Last error: ${firstError?.message ?? firstError}`
+        );
+        analysis = buildDegradedAnalysis(safeMessage);
       }
+    }
+
+    // When the consolidated call failed and we are running on placeholder values,
+    // say so. Reporting these phases as plainly "completed" is what made a dead
+    // analysis pipeline look like a healthy one.
+    if (analysis.degraded) {
+      console.warn(
+        "[analysis] DEGRADED — consolidated analysis did not return LLM output; " +
+        "routing signals are placeholders, prompt quality is unavailable."
+      );
+      sendUpdate("analysis_degraded", "completed", {
+        degraded: true,
+        message:
+          "AI analysis was unavailable for this message, so classification fell back " +
+          "to safe defaults. Model choice and prompt quality are not AI-derived.",
+      });
     }
 
     // Emit individual phase completions from the consolidated result (for UI compatibility)
     results.intent = analysis.intent;
-    sendUpdate("intent", "completed", { intent: analysis.intent });
+    sendUpdate("intent", "completed", { intent: analysis.intent, degraded: analysis.degraded });
 
     results.sentiment = analysis.sentiment;
     results.sentimentDetail = analysis.sentimentDetail;
@@ -220,7 +242,17 @@ export async function runAnalysisJob(
     sendUpdate("security", "completed", {
       securityScore: analysis.securityScore,
       securityExplanation: results.securityExplanation,
+      // A degraded score is 0 by construction, which can never trip the halt
+      // threshold below. Flag it so "no risk detected" is not confused with
+      // "risk was never assessed".
+      degraded: analysis.degraded,
     });
+    if (analysis.degraded) {
+      console.warn(
+        "[security] Screening did NOT run for this message — score defaulted to 0 " +
+        "and the halt threshold cannot fire."
+      );
+    }
 
     // Send prompt quality data
     results.promptQuality = analysis.promptQuality;
@@ -389,6 +421,7 @@ export async function runAnalysisJob(
           isSubstantiveCreative: analysis.isSubstantiveCreative,
           useDeepResearch: analysis.useDeepResearch,
           requiresWebSearch: analysis.requiresWebSearch,
+          degraded: analysis.degraded,
         });
         results.selectedModel = selection.primary;
         results.modelReasoning = selection.reasoning;

@@ -10,7 +10,14 @@
  * - Code shouldn't need updates when "gemini-3.1-pro" becomes "gemini-4.0-pro"
  * - The alias registry is the single source of truth for model metadata
  *
- * Last updated: 2026-02-24
+ * Last updated: 2026-08-20
+ *
+ * IMPORTANT: these defaultModelId values are only a floor. They are superseded at
+ * runtime by the discovery service — but ONLY if the server has provider keys of
+ * its own (see the scheduler block in server/routes.ts). A deployment where every
+ * user brings their own browser-stored key runs on these literals forever, so they
+ * must be kept real. `npm run check:providers` verifies each one against the live
+ * provider model list.
  */
 
 import type { Provider } from "./types";
@@ -47,8 +54,13 @@ export interface ModelFamily {
   /**
    * Whether this model supports native web search grounding.
    * - Gemini: googleSearch grounding tool
-   * - OpenAI: web_search_preview tool
-   * - Anthropic: no native search API support (false)
+   * - OpenAI: web_search tool
+   * - Anthropic: server-side web_search tool (Sonnet 4.6+ / Opus 4.6+ only;
+   *   Haiku 4.5 is left false — it predates the tool variant used here)
+   *
+   * NOTE: this flag only DECLARES provider capability. The generation path must
+   * also actually send the tool — see response-generator.ts. Setting it true
+   * without sending the tool yields ungrounded answers to search queries.
    */
   webSearchCapable: boolean;
 }
@@ -140,7 +152,8 @@ const MODEL_FAMILIES: ModelFamily[] = [
     webSearchCapable: true,
   },
 
-  // Anthropic — no native web search API support
+  // Anthropic — server-side web_search tool. These were all marked false, which
+  //             excluded Claude from every web-search query in the router.
   {
     alias: "claude-haiku",
     provider: "anthropic",
@@ -160,12 +173,12 @@ const MODEL_FAMILIES: ModelFamily[] = [
     displayName: "Claude Sonnet",
     costTier: "medium",
     speedTier: "fast",
-    contextWindow: 200_000,
+    contextWindow: 1_000_000,
     strengths: ["best-coding", "complex-agents", "system-design", "production", "agentic-search"],
     idPattern: /^claude-sonnet/,
-    defaultModelId: "claude-sonnet-4-6",
+    defaultModelId: "claude-sonnet-5",
     pricing: { input: 3.00, output: 15.00 },
-    webSearchCapable: false,
+    webSearchCapable: true,
   },
   {
     alias: "claude-opus",
@@ -173,12 +186,12 @@ const MODEL_FAMILIES: ModelFamily[] = [
     displayName: "Claude Opus",
     costTier: "high",
     speedTier: "medium",
-    contextWindow: 200_000,
+    contextWindow: 1_000_000,
     strengths: ["creative", "edge-cases", "code-review", "deep-reasoning", "agentic", "long-horizon"],
     idPattern: /^claude-opus/,
-    defaultModelId: "claude-opus-4-6",
+    defaultModelId: "claude-opus-5",
     pricing: { input: 5.00, output: 25.00 },
-    webSearchCapable: false,
+    webSearchCapable: true,
   },
 ];
 

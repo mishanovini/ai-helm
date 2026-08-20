@@ -37,7 +37,3 @@ yarn-error.log*
 
 # Demo key storage (encrypted, managed via admin console)
 .demo-keys.json
-
-# Local configuration
-.replit
-replit.nix

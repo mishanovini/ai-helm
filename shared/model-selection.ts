@@ -137,6 +137,12 @@ export interface LLMAnalysisOverride {
   useDeepResearch: boolean;
   /** Does this query need current/real-time information from the internet? */
   requiresWebSearch: boolean;
+  /**
+   * True when these signals did NOT come from a successful LLM analysis and are
+   * conservative placeholders. Degraded signals must never be read as "this task
+   * is cheap" — routing falls through to the mid-tier default instead.
+   */
+  degraded?: boolean;
 }
 
 /**
@@ -162,8 +168,12 @@ export function selectOptimalModel(
 
   // When LLM analysis is available, use it. Otherwise conservative defaults.
   const taskType = llmAnalysis?.taskType ?? "general";
+  const complexity = llmAnalysis?.complexity ?? "moderate";
   const isSimpleTask = llmAnalysis?.isSimpleTask ?? false;
   const isSpeedCritical = llmAnalysis?.isSpeedCritical ?? false;
+  // Analysis that fell back to placeholders tells us nothing about the task.
+  // Treat "no signal" as "not simple" so we never cost-optimize on a guess.
+  const analysisDegraded = llmAnalysis?.degraded === true;
   const requiresDeepReasoning = llmAnalysis
     ? (llmAnalysis.requiresDeepReasoning || llmAnalysis.complexity === "complex")
     : false;
@@ -171,6 +181,9 @@ export function selectOptimalModel(
   const isSubstantiveCreative = llmAnalysis?.isSubstantiveCreative ?? false;
   const deepResearchActive = !!(llmAnalysis?.useDeepResearch || useDeepResearch);
   const needsPremiumModel = requiresDeepReasoning || isSubstantiveCreative;
+  // STEP 3 is the cheap lane. It may only be taken when the LLM actually said
+  // the task is simple — not merely when it failed to say it was hard.
+  const isGenuinelySimple = !analysisDegraded && (isSimpleTask || complexity === "simple");
 
   const requiresWebSearch = llmAnalysis?.requiresWebSearch ?? false;
 
@@ -228,8 +241,11 @@ export function selectOptimalModel(
     }
   }
 
-  // STEP 3: Default to lightweight models unless premium is needed
-  if (!needsPremiumModel && !isSpeedCritical) {
+  // STEP 3: Cheap lane — ONLY for tasks the LLM affirmatively classified as simple.
+  // Previously this fired for every prompt that merely wasn't premium, which meant
+  // STEP 5's task-type routing below was unreachable for all moderate-complexity
+  // work and every request landed on Flash-Lite.
+  if (isGenuinelySimple && !needsPremiumModel && !isSpeedCritical) {
     const lightweightPriority = [
       r("gemini-flash-lite"),
       r("gpt-nano"),

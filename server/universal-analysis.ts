@@ -6,6 +6,7 @@
 import { GoogleGenAI } from "@google/genai";
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
+import { openaiSamplingParams } from "./openai-params";
 import type { ModelOption } from "../shared/model-selection";
 
 interface AnalysisResult {
@@ -46,8 +47,8 @@ export async function runAnalysis(
         { role: "system", content: systemPrompt },
         { role: "user", content: userPrompt }
       ],
-      temperature: 0.3,
-      max_tokens: 500
+      max_completion_tokens: 500,
+      ...openaiSamplingParams(model.model, 0.3),
     });
     return completion.choices[0]?.message?.content || '';
   } else if (model.provider === 'anthropic') {

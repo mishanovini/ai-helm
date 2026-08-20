@@ -15,6 +15,7 @@
 import { GoogleGenAI } from "@google/genai";
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
+import { openaiSamplingParams } from "./openai-params";
 import { z } from "zod";
 import type { ModelOption } from "../shared/model-selection";
 import { CORE_TASK_TYPES, type ConsolidatedAnalysisResult, type PromptQuality } from "../shared/types";
@@ -36,7 +37,7 @@ const consolidatedSchema = z.object({
   securityScore: z.coerce.number().min(0).max(10).default(0),
   securityExplanation: z.string().default("No significant security concerns"),
   taskType: z.string().default("general"),
-  complexity: z.enum(["simple", "moderate", "complex"]).catch("simple"),
+  complexity: z.enum(["simple", "moderate", "complex"]).catch("moderate"),
   promptQuality: z.object({
     score: z.coerce.number().min(0).max(100).default(50),
     clarity: z.coerce.number().min(0).max(100).default(50),
@@ -281,8 +282,10 @@ For prompt quality suggestions: provide 1-3 short improvement tips. If the promp
         { role: "system", content: systemPrompt },
         { role: "user", content: userContent },
       ],
-      temperature: 0.3,
-      max_tokens: 800,
+      // Reasoning-family models (gpt-5*) reject `max_tokens` and any non-default
+      // `temperature`; older chat models accept both. See openaiSamplingParams.
+      max_completion_tokens: 800,
+      ...openaiSamplingParams(model.model, 0.3),
     });
     return completion.choices[0]?.message?.content || "";
   } else if (model.provider === "anthropic") {
@@ -374,7 +377,13 @@ export async function runConsolidatedAnalysis(
       || msg.includes("Missing scopes")
       || msg.includes("invalid_api_key");
 
-    if (isAuthError) {
+    // A 400 (bad params for this model), 404 (retired model ID) or 429 (rate
+    // limited) means this provider cannot serve the request at all. Rethrow so
+    // the orchestrator's cross-provider fallback runs. Previously only auth
+    // errors rethrew, so these degraded to non-AI constants in silence.
+    const isProviderUnusable = status === 400 || status === 404 || status === 429;
+
+    if (isAuthError || isProviderUnusable) {
       throw error;
     }
 
@@ -384,6 +393,44 @@ export async function runConsolidatedAnalysis(
     );
     return runFallbackAnalysis(message, model, apiKey);
   }
+}
+
+/**
+ * Build a degraded analysis result WITHOUT calling any provider.
+ *
+ * Used when every provider has already failed, so retrying them is pointless.
+ * Carries `degraded: true`, which stops the router treating these placeholders
+ * as evidence that the task is cheap, and drives the UI's degraded notice.
+ *
+ * The caller must still produce a response: an unusable analysis is a reason to
+ * answer with reduced intelligence, never a reason to fail the user's request.
+ */
+export function buildDegradedAnalysis(message: string): ConsolidatedAnalysisResult {
+  const titleWords = message.replace(/[*#\[\]`]/g, "").trim().split(/\s+/).slice(0, 4).join(" ");
+  return {
+    degraded: true,
+    intent: "general",
+    conversationTitle: titleWords.length > 30 ? titleWords.substring(0, 27) + "..." : titleWords,
+    sentiment: "neutral",
+    sentimentDetail: "Analysis unavailable",
+    style: "neutral",
+    securityScore: 0,
+    securityExplanation: "Security analysis unavailable.",
+    promptQuality: {
+      score: -1, clarity: -1, specificity: -1, actionability: -1,
+      suggestions: ["Prompt quality analysis was unavailable for this request."],
+    },
+    taskType: "general",
+    complexity: "moderate",
+    isSpeedCritical: false,
+    isSimpleTask: false,
+    requiresDeepReasoning: false,
+    requiresMultimodal: false,
+    isSubstantiveCreative: false,
+    useDeepResearch: false,
+    requiresWebSearch: false,
+    contextRelevance: "low",
+  };
 }
 
 /**
@@ -462,7 +509,10 @@ async function runFallbackAnalysis(
     blockReasonId,
     promptQuality: { score, clarity, specificity, actionability, suggestions },
 
-    // Conservative defaults — no keyword classification
+    // Conservative defaults — no keyword classification.
+    // `degraded` tells the router these are placeholders, NOT a judgement that
+    // the task is cheap; selectOptimalModel skips its cheap lane when it is set.
+    degraded: true,
     taskType: "general",
     complexity: "moderate",
     isSpeedCritical: false,

@@ -1,4 +1,10 @@
-# AI Middleware & Analysis Tool
+# AI Helm — Architecture
+
+> Renamed from `replit.md` on 2026-08-20; Replit is no longer used. This file was
+> maintained alongside the Replit-era build and predates several changes — the
+> Overview and Architecture sections are broadly accurate, but treat specifics as
+> indicative rather than authoritative. `README.md` is the current feature reference.
+
 
 ## Overview
 
@@ -149,9 +155,11 @@ Preferred communication style: Simple, everyday language.
 **AI Provider Services**
 - Google Gemini AI (primary): Multi-model support, analysis capabilities
   - API Keys: User-provided via Settings page (stored in browser localStorage)
-  - Models: Gemini 2.5 Flash-Lite (fast), Gemini 2.5 Pro (deep research)
-- OpenAI SDK: Integrated for future multi-provider support (optional)
-- Anthropic SDK: Integrated for future multi-provider support (optional)
+  - Models: resolved at runtime from the alias registry (`shared/model-aliases.ts`),
+    which covers nine families across all three providers. Deep research uses
+    Google's Interactions API agent.
+- OpenAI SDK: Fully integrated — analysis, routing, and generation
+- Anthropic SDK: Fully integrated — analysis, routing, generation, and web search
 
 **Database & Hosting**
 - Neon PostgreSQL: Serverless database with WebSocket support
@@ -159,11 +167,9 @@ Preferred communication style: Simple, everyday language.
   - Pool-based connection management
 
 **Development Tools**
-- Replit-specific plugins for development environment:
-  - Runtime error modal overlay
-  - Cartographer (code navigation)
-  - Dev banner
 - TypeScript for static type checking across full stack
+- Vitest for the test suite
+- `npm run check:providers` to validate API keys and model IDs against live provider APIs
 
 **UI Dependencies**
 - Radix UI primitives: 20+ component primitives for accessibility
