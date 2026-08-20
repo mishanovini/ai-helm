@@ -21,6 +21,7 @@ import {
   resolveAlias,
   type ModelFamily,
 } from "../shared/model-aliases";
+import { refreshCatalog } from "../shared/model-selection";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -222,6 +223,14 @@ export async function runDiscovery(apiKeys: DiscoveryKeys): Promise<DiscoveryRep
         changed: false,
       });
     }
+  }
+
+  // MODEL_CATALOG is an import-time snapshot built from the alias map. Without
+  // this call it keeps the OLD resolved IDs while resolveAlias() returns the new
+  // ones, and dynamic-router.ts's exact-ID lookup then fails for every alias that
+  // changed — silently dropping those models from every routing rule.
+  if (report.hasUpdates) {
+    refreshCatalog();
   }
 
   lastReport = report;

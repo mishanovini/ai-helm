@@ -62,6 +62,12 @@ export interface ConsolidatedAnalysisResult {
   taskType: string;
   complexity: "simple" | "moderate" | "complex";
   promptQuality: PromptQuality;
+  /**
+   * True when the consolidated LLM analysis failed and these fields are
+   * conservative placeholders rather than model output. Consumers must not
+   * treat degraded signals as evidence that a task is simple or cheap.
+   */
+  degraded?: boolean;
 
   // --- Model selection hints (LLM-assessed) ---
 

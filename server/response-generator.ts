@@ -10,6 +10,7 @@
 import { GoogleGenAI } from '@google/genai';
 import OpenAI from 'openai';
 import Anthropic from '@anthropic-ai/sdk';
+import { openaiSamplingParams } from './openai-params';
 import type { Provider, ParameterTuning, APIKeys, ConversationMessage } from '../shared/types';
 
 /**
@@ -21,7 +22,7 @@ import type { Provider, ParameterTuning, APIKeys, ConversationMessage } from '..
  *   - Gemini: `systemInstruction` in config
  * @param webSearch - When true, activates native web search for providers that support it.
  *   Gemini: googleSearch grounding tool. OpenAI: web_search_preview tool.
- *   Anthropic does not support native web search and ignores this flag.
+ *   Anthropic: server-side web_search tool (Sonnet/Opus only — see anthropicSupportsWebSearch).
  */
 export async function generateResponse(
   optimizedPrompt: string,
@@ -39,7 +40,7 @@ export async function generateResponse(
     case 'openai':
       return generateOpenAIResponse(optimizedPrompt, conversationHistory, model, parameters, apiKeys.openai!, systemPrompt, webSearch);
     case 'anthropic':
-      return generateAnthropicResponse(optimizedPrompt, conversationHistory, model, parameters, apiKeys.anthropic!, systemPrompt);
+      return generateAnthropicResponse(optimizedPrompt, conversationHistory, model, parameters, apiKeys.anthropic!, systemPrompt, webSearch);
     default:
       throw new Error(`Unsupported provider: ${provider}`);
   }
@@ -53,7 +54,7 @@ export async function generateResponse(
  * @param systemPrompt - Optional system-level instruction injected per-provider
  * @param webSearch - When true, activates native web search for providers that support it.
  *   Gemini: googleSearch grounding tool. OpenAI: web_search_preview tool.
- *   Anthropic does not support native web search and ignores this flag.
+ *   Anthropic: server-side web_search tool (Sonnet/Opus only — see anthropicSupportsWebSearch).
  */
 export async function generateResponseStream(
   optimizedPrompt: string,
@@ -73,10 +74,37 @@ export async function generateResponseStream(
     case 'openai':
       return streamOpenAIResponse(optimizedPrompt, conversationHistory, model, parameters, apiKeys.openai!, onToken, signal, systemPrompt, webSearch);
     case 'anthropic':
-      return streamAnthropicResponse(optimizedPrompt, conversationHistory, model, parameters, apiKeys.anthropic!, onToken, signal, systemPrompt);
+      return streamAnthropicResponse(optimizedPrompt, conversationHistory, model, parameters, apiKeys.anthropic!, onToken, signal, systemPrompt, webSearch);
     default:
       throw new Error(`Unsupported provider: ${provider}`);
   }
+}
+
+// ============================================================================
+// Anthropic server-side web search
+// ============================================================================
+
+/**
+ * Anthropic's server-side web search tool.
+ *
+ * The dated `type` string is the tool VERSION, not a model date. This variant
+ * requires Sonnet 4.6+ / Opus 4.6+; Haiku 4.5 and older do not accept it, which
+ * is why `webSearchCapable` stays false for the Haiku family in model-aliases.ts.
+ *
+ * Typed as a loose object because the pinned @anthropic-ai/sdk (0.37) predates
+ * the tool and does not carry its type definition. The wire format is correct.
+ */
+const ANTHROPIC_WEB_SEARCH_TOOL = { type: "web_search_20260209", name: "web_search" };
+
+/** Models that accept ANTHROPIC_WEB_SEARCH_TOOL. Haiku is deliberately excluded. */
+function anthropicSupportsWebSearch(model: string): boolean {
+  return /^claude-(sonnet|opus|fable)/.test(model);
+}
+
+/** Tool block to spread into an Anthropic request, or nothing. */
+function anthropicWebSearchTools(model: string, webSearch?: boolean) {
+  if (!webSearch || !anthropicSupportsWebSearch(model)) return {};
+  return { tools: [ANTHROPIC_WEB_SEARCH_TOOL] as any };
 }
 
 // ============================================================================
@@ -142,12 +170,19 @@ async function generateOpenAIResponse(
   const response = await openai.chat.completions.create({
     model: model,
     messages,
-    temperature: parameters.temperature,
-    top_p: parameters.top_p,
-    max_tokens: parameters.max_tokens,
-    // eslint-disable-next-line -- web_search_preview is a valid OpenAI tool type not yet in the installed SDK typedefs
-    ...(webSearch ? { tools: [{ type: "web_search_preview" }] as any } : {}),
+    max_completion_tokens: parameters.max_tokens,
+    ...openaiSamplingParams(model, parameters.temperature, parameters.top_p),
+    // `web_search_preview` is a Responses-API tool type and is rejected by
+    // chat.completions, which only accepts {type:"function"}. It was previously
+    // forced through with `as any`. Web search for OpenAI needs the Responses
+    // API; until that migration lands we do not send an invalid tool.
   });
+  if (webSearch) {
+    console.warn(
+      `[openai] Web search requested for ${model} but chat.completions cannot serve it; ` +
+      "answering without grounding. Migrate this path to the Responses API."
+    );
+  }
 
   return response.choices[0]?.message?.content || "I apologize, but I couldn't generate a response at this time.";
 }
@@ -158,7 +193,8 @@ async function generateAnthropicResponse(
   model: string,
   parameters: ParameterTuning,
   apiKey: string,
-  systemPrompt?: string
+  systemPrompt?: string,
+  webSearch?: boolean
 ): Promise<string> {
   const anthropic = new Anthropic({ apiKey });
 
@@ -173,6 +209,7 @@ async function generateAnthropicResponse(
     temperature: parameters.temperature,
     messages,
     ...(systemPrompt ? { system: systemPrompt } : {}),
+    ...anthropicWebSearchTools(model, webSearch),
   });
 
   const textContent = response.content.find(block => block.type === 'text');
@@ -251,15 +288,15 @@ async function streamOpenAIResponse(
     { role: 'user' as const, content: prompt }
   ];
 
+  const sampling = openaiSamplingParams(model, parameters.temperature, parameters.top_p);
   const stream = await openai.chat.completions.create({
     model,
     messages,
-    temperature: parameters.temperature,
-    top_p: parameters.top_p,
-    max_tokens: parameters.max_tokens,
+    max_completion_tokens: parameters.max_tokens,
+    temperature: sampling.temperature,
+    top_p: sampling.top_p,
     stream: true,
-    // eslint-disable-next-line -- web_search_preview is a valid OpenAI tool type not yet in the installed SDK typedefs
-    ...(webSearch ? { tools: [{ type: "web_search_preview" }] as any } : {}),
+    // See generateOpenAIResponse: web_search_preview is Responses-API only.
   });
 
   let fullText = "";
@@ -286,7 +323,8 @@ async function streamAnthropicResponse(
   apiKey: string,
   onToken: (token: string) => void,
   signal?: AbortSignal,
-  systemPrompt?: string
+  systemPrompt?: string,
+  webSearch?: boolean
 ): Promise<string> {
   const anthropic = new Anthropic({ apiKey });
 
@@ -301,6 +339,7 @@ async function streamAnthropicResponse(
     temperature: parameters.temperature,
     messages,
     ...(systemPrompt ? { system: systemPrompt } : {}),
+    ...anthropicWebSearchTools(model, webSearch),
   });
 
   let fullText = "";

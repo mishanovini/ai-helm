@@ -1238,17 +1238,40 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Start model discovery scheduler if any keys are available
+  // Start model discovery scheduler if any server-side keys are available.
+  //
+  // Previously this only ever ran in demo mode from DEMO_* keys, which meant the
+  // advertised "model versions auto-update" behaviour never ran for a deployment
+  // whose users bring their own browser-stored keys. Server-held keys of ANY kind
+  // are now eligible: dedicated discovery keys, plain provider env vars, or demo keys.
   {
     const discoveryKeys: { gemini?: string; openai?: string; anthropic?: string } = {};
+
+    // 1. Dedicated discovery keys, then generic provider env vars.
+    const envGemini = process.env.DISCOVERY_GEMINI_KEY || process.env.GEMINI_API_KEY;
+    const envOpenAI = process.env.DISCOVERY_OPENAI_KEY || process.env.OPENAI_API_KEY;
+    const envAnthropic = process.env.DISCOVERY_ANTHROPIC_KEY || process.env.ANTHROPIC_API_KEY;
+    if (envGemini) discoveryKeys.gemini = envGemini;
+    if (envOpenAI) discoveryKeys.openai = envOpenAI;
+    if (envAnthropic) discoveryKeys.anthropic = envAnthropic;
+
+    // 2. Demo keys fill any provider not already covered.
     if (isDemoMode()) {
       const demoKeys = getDemoKeys();
-      if (demoKeys.gemini) discoveryKeys.gemini = demoKeys.gemini;
-      if (demoKeys.openai) discoveryKeys.openai = demoKeys.openai;
-      if (demoKeys.anthropic) discoveryKeys.anthropic = demoKeys.anthropic;
+      if (!discoveryKeys.gemini && demoKeys.gemini) discoveryKeys.gemini = demoKeys.gemini;
+      if (!discoveryKeys.openai && demoKeys.openai) discoveryKeys.openai = demoKeys.openai;
+      if (!discoveryKeys.anthropic && demoKeys.anthropic) discoveryKeys.anthropic = demoKeys.anthropic;
     }
+
     if (discoveryKeys.gemini || discoveryKeys.openai || discoveryKeys.anthropic) {
       startDiscoveryScheduler(discoveryKeys);
+    } else {
+      console.warn(
+        "[model-discovery] No server-side provider keys found — automatic model " +
+        "version discovery is DISABLED. Model IDs stay pinned to the hardcoded " +
+        "defaults in shared/model-aliases.ts. Set DISCOVERY_<PROVIDER>_KEY, " +
+        "<PROVIDER>_API_KEY, or DEMO_<PROVIDER>_KEY to enable it."
+      );
     }
   }
 

@@ -420,3 +420,78 @@ describe("selectOptimalModel with custom taskTypes", () => {
     expect(result.primary).toBeDefined();
   });
 });
+
+// ============================================================================
+// Regression: task-aware routing must survive the cheap lane
+// ============================================================================
+//
+// The original defect: STEP 3 ("default to lightweight") fired for every prompt
+// that merely wasn't premium, and it sits ABOVE the STEP 5 taskType switch. So
+// the LLM's classification was computed, displayed, and then never consulted —
+// every moderate-complexity prompt returned Gemini Flash-Lite regardless of
+// whether it was coding, math, analysis, or conversation.
+//
+// The pre-existing tests missed it because they only covered the four cases that
+// ESCAPE STEP 3 (simple / substantive-creative / deep-reasoning / speed-critical).
+// These cover the moderate band, which is where real traffic lives.
+
+describe("moderate-complexity prompts must route by task type", () => {
+  const all: AvailableProviders = { gemini: true, openai: true, anthropic: true };
+  const FLASH_LITE_TIER = "ultra-low";
+
+  const moderate = (taskType: string): LLMAnalysisOverride =>
+    makeLLMOverride({ taskType, complexity: "moderate", isSimpleTask: false });
+
+  for (const taskType of ["coding", "math", "analysis", "creative", "conversation"]) {
+    it(`routes a moderate ${taskType} task away from the ultra-low tier`, () => {
+      const result = selectOptimalModel("x".repeat(400), all, moderate(taskType));
+      expect(result.primary.costTier).not.toBe(FLASH_LITE_TIER);
+    });
+  }
+
+  it("still uses the cheap tier when the LLM says the task is simple", () => {
+    const result = selectOptimalModel(
+      "x".repeat(400),
+      all,
+      makeLLMOverride({ taskType: "coding", complexity: "simple", isSimpleTask: true }),
+    );
+    expect(["ultra-low", "low"]).toContain(result.primary.costTier);
+  });
+
+  it("routes distinct task types to distinct models", () => {
+    const picks = ["coding", "math", "conversation"].map(
+      (t) => selectOptimalModel("x".repeat(400), all, moderate(t)).primary.model,
+    );
+    expect(new Set(picks).size).toBeGreaterThan(1);
+  });
+});
+
+describe("degraded analysis must not be read as a cheap task", () => {
+  const all: AvailableProviders = { gemini: true, openai: true, anthropic: true };
+
+  // When the consolidated LLM call fails, consolidated-analysis.ts substitutes
+  // placeholders (taskType "general", complexity "moderate", every flag false)
+  // and sets degraded: true. Those placeholders previously satisfied STEP 3's
+  // condition exactly, so a dead analysis pipeline guaranteed Flash-Lite.
+  const degradedSignals = makeLLMOverride({
+    taskType: "general",
+    complexity: "moderate",
+    isSimpleTask: false,
+    degraded: true,
+  });
+
+  it("does not fall to the ultra-low tier on degraded signals", () => {
+    const result = selectOptimalModel("x".repeat(400), all, degradedSignals);
+    expect(result.primary.costTier).not.toBe("ultra-low");
+  });
+
+  it("is not silently equivalent to a genuinely simple task", () => {
+    const degraded = selectOptimalModel("x".repeat(400), all, degradedSignals).primary.model;
+    const genuinelySimple = selectOptimalModel(
+      "x".repeat(400),
+      all,
+      makeLLMOverride({ taskType: "general", complexity: "simple", isSimpleTask: true }),
+    ).primary.model;
+    expect(degraded).not.toBe(genuinelySimple);
+  });
+});

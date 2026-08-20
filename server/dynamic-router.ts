@@ -10,6 +10,7 @@
 import { storage } from "./storage";
 import { GoogleGenAI } from "@google/genai";
 import OpenAI from "openai";
+import { openaiSamplingParams } from "./openai-params";
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import {
@@ -335,15 +336,27 @@ export async function evaluateRules(
 
   try {
     const config = await loadConfig(orgId, userId);
-    if (!config) return null;
+    if (!config) {
+      // Legitimately no config for this org — not an error. The caller falls
+      // back to selectOptimalModel, which is the intended behaviour.
+      return null;
+    }
 
     return evaluateRulesInternal(
       config.rules as RouterRule[],
       config.catchAll as string[],
       ctx
     );
-  } catch {
-    // On any DB error, return null so caller falls back to hardcoded selection
+  } catch (error: any) {
+    // A THROWN error is different from "no config": the configurable router is
+    // silently not running at all, and every request is being routed by the
+    // hardcoded decision tree instead. That used to be indistinguishable from
+    // normal operation. Say so.
+    console.error(
+      `[dynamic-router] Rule evaluation FAILED for org ${orgId} — falling back to ` +
+      `the built-in decision tree. Custom routing rules are NOT being applied. ` +
+      `Cause: ${error?.message ?? error}`
+    );
     return null;
   }
 }
@@ -499,8 +512,8 @@ async function callNLEditSingle(
     const completion = await openai.chat.completions.create({
       model: model.model,
       messages: [{ role: "user", content: prompt }],
-      temperature: 0.3,
-      max_tokens: 4000,
+      max_completion_tokens: 4000,
+      ...openaiSamplingParams(model.model, 0.3),
     });
     return completion.choices[0]?.message?.content || "";
   } else if (model.provider === "anthropic") {
