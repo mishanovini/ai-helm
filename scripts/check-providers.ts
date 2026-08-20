@@ -97,8 +97,10 @@ async function main() {
     console.log("\nNo keys in the environment. If your keys live in the browser, open the");
     console.log("app and run this in the DevTools console:");
     console.log("    JSON.parse(localStorage.getItem('ai_api_keys'))");
-    console.log("If they are demo keys, read them from your host's env (e.g. Replit Secrets)");
-    console.log("or the admin console at /api/admin/demo-keys (masked).");
+    console.log("If they are demo keys, they come from DEMO_<PROVIDER>_KEY in the");
+    console.log("environment, or from .demo-keys.json (encrypted with ENCRYPTION_KEY)");
+    console.log("in the project root. The admin console shows them masked at");
+    console.log("/api/admin/demo-keys.");
     process.exit(1);
   }
 
