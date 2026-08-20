@@ -86,22 +86,35 @@ export async function runAnalysisJob(
     // Build list of models available with the user's API keys (used for retry upgrades)
     const availableModels = MODEL_CATALOG.filter(m => providers[m.provider]);
 
-    // Latency-aware: prefers the cheapest NON-reasoning model. Price-only
-    // selection put gpt-5-nano (a reasoning model) in front of every request
-    // and cost 10-30s of thinking time before the first analysis result.
+    // Analysis NEVER runs on a reasoning model (operator directive 2026-08-20):
+    // it is a serial, latency-critical role, and price-only selection had put
+    // gpt-5-nano's hidden thinking phase in front of every request (10-30s).
+    // selectAnalysisModel returns null rather than a reasoning model; in that
+    // case LLM analysis is skipped entirely and generation continues degraded.
     const analysisModel = selectAnalysisModel(providers);
 
-    if (!analysisModel) {
+    if (availableModels.length === 0) {
       sendUpdate("complete", "error", undefined, "No API keys available");
       return;
     }
 
-    let analysisApiKey = apiKeys[analysisModel.provider] || '';
+    if (!analysisModel) {
+      console.warn(
+        "[analysis] Providers are configured but none offers a non-reasoning " +
+        "model for the analysis role — skipping LLM analysis (policy: analysis " +
+        "never runs on a reasoning model). Responses will use degraded routing."
+      );
+    }
 
-    // Build a fallback list of analysis models from other providers in case the
-    // cheapest one has a broken key (e.g., restricted OpenAI permissions).
+    let analysisApiKey = analysisModel ? (apiKeys[analysisModel.provider] || '') : '';
+
+    // Fallback analysis models from other providers in case the primary has a
+    // broken key. Same invariant: reasoning models are never eligible.
     const analysisFallbacks = MODEL_CATALOG
-      .filter(m => providers[m.provider] && m.provider !== analysisModel.provider)
+      .filter(m =>
+        providers[m.provider]
+        && !isReasoningModel(m.model)
+        && (!analysisModel || m.provider !== analysisModel.provider))
       .sort((a, b) => (a.costTier === "ultra-low" ? -1 : a.costTier === "low" ? 0 : 1));
 
     // ========================================================================
@@ -166,7 +179,11 @@ export async function runAnalysisJob(
     sendUpdate("security", "processing");
 
     let analysis: ConsolidatedAnalysisResult | undefined;
-    try {
+    if (!analysisModel) {
+      // Policy: no reasoning model may serve the analysis role, and no
+      // non-reasoning model is configured — skip LLM analysis, keep answering.
+      analysis = buildDegradedAnalysis(safeMessage);
+    } else try {
       analysis = await runConsolidatedAnalysis(safeMessage, analysisModel, analysisApiKey, customTaskTypes, safeHistory);
     } catch (firstError: any) {
       console.warn(`Consolidated analysis failed with ${analysisModel.provider}: ${firstError.message}`);
@@ -475,7 +492,10 @@ export async function runAnalysisJob(
     // ========================================================================
 
     sendUpdate("prompt", "processing");
-    try {
+    if (!analysisModel) {
+      results.optimizedPrompt = safeMessage;
+      sendUpdate("prompt", "completed", { optimizedPrompt: safeMessage, fallback: true });
+    } else try {
       const result = await optimizePrompt(
         safeMessage, // Redacted — PII never leaves AI Helm
         safeHistory,
@@ -523,6 +543,9 @@ export async function runAnalysisJob(
         skipped: true,
         reason: `${results.selectedModel.displayName} ignores sampling parameters — tuning skipped`,
       });
+    } else if (!analysisModel) {
+      results.parameters = { temperature: 0.7, top_p: 1.0, max_tokens: 8192 };
+      sendUpdate("parameters", "completed", { parameters: results.parameters, fallback: true });
     } else {
       try {
         const parametersResult = await tuneParameters(
@@ -595,6 +618,7 @@ export async function runAnalysisJob(
 
         // Run validation once for analytics (non-blocking)
         try {
+          if (!analysisModel) throw new Error("validation skipped: no analysis model");
           const validation = await validateResponse(
             safeMessage, results.intent, aiResponse, analysisModel, analysisApiKey
           );
@@ -734,6 +758,23 @@ export async function runAnalysisJob(
       // --- Phase 6: Validate ---
       sendUpdate("validating", "processing");
       const valStart = Date.now();
+
+      if (!analysisModel) {
+        // No analysis model -> no LLM validation. Accept the response rather
+        // than burning retries on a check we cannot run.
+        sendUpdate("validating", "completed", {
+          userSummary: "Validation unavailable (no non-reasoning analysis model configured)",
+          validation: "skipped",
+          passed: true,
+        });
+        sendUpdate("response", "completed", { response: aiResponse });
+        sendUpdate("complete", "completed", {
+          userSummary: "Validation unavailable (no non-reasoning analysis model configured)",
+          validation: "skipped",
+        });
+        break;
+      }
+
       try {
         const validation = await validateResponse(
           safeMessage,

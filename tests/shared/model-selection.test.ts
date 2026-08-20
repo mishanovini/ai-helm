@@ -515,10 +515,20 @@ describe("selectAnalysisModel", () => {
     expect(isReasoningModel(m!.model)).toBe(false);
   });
 
-  it("still returns a reasoning model when OpenAI is the only provider", () => {
-    const m = selectAnalysisModel({ gemini: false, openai: true, anthropic: false });
-    expect(m).not.toBeNull();
-    expect(m!.provider).toBe("openai");
+  it("returns null — NOT a reasoning model — when OpenAI is the only provider", () => {
+    // Operator directive 2026-08-20: analysis never runs on a reasoning model,
+    // not even as a last resort. The orchestrator handles null by skipping LLM
+    // analysis and continuing generation degraded.
+    expect(selectAnalysisModel({ gemini: false, openai: true, anthropic: false })).toBeNull();
+  });
+
+  it("never returns a reasoning model for ANY provider combination", () => {
+    for (const gemini of [false, true])
+      for (const openai of [false, true])
+        for (const anthropic of [false, true]) {
+          const m = selectAnalysisModel({ gemini, openai, anthropic });
+          if (m) expect(isReasoningModel(m.model)).toBe(false);
+        }
   });
 
   it("returns null with no providers", () => {

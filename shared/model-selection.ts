@@ -487,8 +487,15 @@ export function isReasoningModel(modelId: string): boolean {
  */
 export function selectAnalysisModel(providers: AvailableProviders): ModelOption | null {
   const sorted = selectModelsByCost(providers);
-  if (sorted.length === 0) return null;
-  return sorted.find((m) => !isReasoningModel(m.model)) ?? sorted[0];
+  // INVARIANT (operator directive 2026-08-20): the analysis role NEVER runs on
+  // a reasoning model — not even as a last resort. Analysis is a serial,
+  // latency-critical step in front of every response; a reasoning model's
+  // hidden thinking phase is unacceptable there. When no non-reasoning model
+  // is available, return null: the orchestrator skips LLM analysis (degraded)
+  // and generation still proceeds. Detection covers the OpenAI reasoning
+  // families (gpt-5*, o-series) — extend isReasoningModel if other providers
+  // ship forced-thinking models.
+  return sorted.find((m) => !isReasoningModel(m.model)) ?? null;
 }
 
 export function selectCheapestModel(providers: AvailableProviders): ModelOption | null {
