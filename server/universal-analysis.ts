@@ -6,7 +6,7 @@
 import { GoogleGenAI } from "@google/genai";
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
-import { openaiSamplingParams } from "./openai-params";
+import { openaiSamplingParams, isReasoningModel } from "./openai-params";
 import { anthropicSamplingParams } from "./anthropic-params";
 import type { ModelOption } from "../shared/model-selection";
 
@@ -48,7 +48,9 @@ export async function runAnalysis(
         { role: "system", content: systemPrompt },
         { role: "user", content: userPrompt }
       ],
-      max_completion_tokens: 500,
+      // Reasoning models burn hidden reasoning tokens from this budget before
+      // any visible output — give them headroom (see consolidated-analysis.ts).
+      max_completion_tokens: isReasoningModel(model.model) ? 2000 : 500,
       ...openaiSamplingParams(model.model, 0.3),
     });
     return completion.choices[0]?.message?.content || '';

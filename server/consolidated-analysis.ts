@@ -15,7 +15,7 @@
 import { GoogleGenAI } from "@google/genai";
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
-import { openaiSamplingParams } from "./openai-params";
+import { openaiSamplingParams, isReasoningModel } from "./openai-params";
 import { anthropicSamplingParams } from "./anthropic-params";
 import { z } from "zod";
 import type { ModelOption } from "../shared/model-selection";
@@ -286,7 +286,12 @@ For prompt quality suggestions: provide 1-3 short improvement tips. If the promp
       ],
       // Reasoning-family models (gpt-5*) reject `max_tokens` and any non-default
       // `temperature`; older chat models accept both. See openaiSamplingParams.
-      max_completion_tokens: 800,
+      // They also spend the completion budget on hidden reasoning tokens FIRST:
+      // with only 800, gpt-5-nano can exhaust the cap before emitting any
+      // content, returning an empty message that fails the JSON parse and lands
+      // the whole pipeline in the degraded fallback. Give reasoning models
+      // headroom; output is still bounded and cheap.
+      max_completion_tokens: isReasoningModel(model.model) ? 4000 : 800,
       ...openaiSamplingParams(model.model, 0.3),
     });
     return completion.choices[0]?.message?.content || "";
