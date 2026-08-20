@@ -396,6 +396,44 @@ export async function runConsolidatedAnalysis(
 }
 
 /**
+ * Build a degraded analysis result WITHOUT calling any provider.
+ *
+ * Used when every provider has already failed, so retrying them is pointless.
+ * Carries `degraded: true`, which stops the router treating these placeholders
+ * as evidence that the task is cheap, and drives the UI's degraded notice.
+ *
+ * The caller must still produce a response: an unusable analysis is a reason to
+ * answer with reduced intelligence, never a reason to fail the user's request.
+ */
+export function buildDegradedAnalysis(message: string): ConsolidatedAnalysisResult {
+  const titleWords = message.replace(/[*#\[\]`]/g, "").trim().split(/\s+/).slice(0, 4).join(" ");
+  return {
+    degraded: true,
+    intent: "general",
+    conversationTitle: titleWords.length > 30 ? titleWords.substring(0, 27) + "..." : titleWords,
+    sentiment: "neutral",
+    sentimentDetail: "Analysis unavailable",
+    style: "neutral",
+    securityScore: 0,
+    securityExplanation: "Security analysis unavailable.",
+    promptQuality: {
+      score: -1, clarity: -1, specificity: -1, actionability: -1,
+      suggestions: ["Prompt quality analysis was unavailable for this request."],
+    },
+    taskType: "general",
+    complexity: "moderate",
+    isSpeedCritical: false,
+    isSimpleTask: false,
+    requiresDeepReasoning: false,
+    requiresMultimodal: false,
+    isSubstantiveCreative: false,
+    useDeepResearch: false,
+    requiresWebSearch: false,
+    contextRelevance: "low",
+  };
+}
+
+/**
  * Fallback: run the original 4 individual LLM analysis calls in parallel.
  * Model selection hints use conservative defaults (not keywords).
  */

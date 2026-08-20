@@ -1,5 +1,5 @@
 import { WebSocket } from "ws";
-import { runConsolidatedAnalysis } from "./consolidated-analysis";
+import { runConsolidatedAnalysis, buildDegradedAnalysis } from "./consolidated-analysis";
 import {
   optimizePrompt,
   tuneParameters,
@@ -183,12 +183,18 @@ export async function runAnalysisJob(
       }
 
       if (!analysis) {
-        sendUpdate("intent", "error", undefined, firstError.message);
-        sendUpdate("sentiment", "error", undefined, firstError.message);
-        sendUpdate("style", "error", undefined, firstError.message);
-        sendUpdate("security", "error", undefined, firstError.message);
-        sendUpdate("complete", "error", undefined, "Consolidated analysis failed");
-        return;
+        // Every provider failed. Degrade and CONTINUE — do not abort the request.
+        //
+        // Aborting here would be a regression: before 400/404/429 were rethrown,
+        // those errors degraded silently inside runConsolidatedAnalysis and the
+        // user still got an answer. Rethrowing is right (it lets the
+        // cross-provider retry above actually run), but the end state must still
+        // be "answer with reduced intelligence", not "no answer at all".
+        console.error(
+          `[analysis] All providers failed — continuing with degraded analysis. ` +
+          `Last error: ${firstError?.message ?? firstError}`
+        );
+        analysis = buildDegradedAnalysis(safeMessage);
       }
     }
 

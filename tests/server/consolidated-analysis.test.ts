@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { z } from "zod";
-import { selectBlockReason, BLOCK_REASONS } from "../../server/consolidated-analysis";
+import { selectBlockReason, BLOCK_REASONS, buildDegradedAnalysis } from "../../server/consolidated-analysis";
 
 /**
  * Tests for consolidated analysis pipeline.
@@ -300,5 +300,43 @@ describe("Block reason selection", () => {
     const lastReason = BLOCK_REASONS[BLOCK_REASONS.length - 1];
     expect(lastReason.id).toBe("general_security");
     expect(lastReason.keywords).toHaveLength(0);
+  });
+});
+
+// ============================================================================
+// Regression: a dead analysis pipeline must still answer the user
+// ============================================================================
+//
+// Widening the rethrow gate (400/404/429 now propagate so the orchestrator's
+// cross-provider retry can run) introduced a risk: when EVERY provider fails,
+// the orchestrator previously hit `return` and the request produced no response
+// at all. That is strictly worse than the old silent degradation, which at least
+// answered. buildDegradedAnalysis is the terminal state — placeholders that are
+// honestly labelled, so generation still proceeds.
+
+describe("buildDegradedAnalysis", () => {
+  it("is flagged as degraded so the router will not treat it as a cheap task", () => {
+    expect(buildDegradedAnalysis("write me a novel").degraded).toBe(true);
+  });
+
+  it("uses conservative routing signals rather than claiming the task is simple", () => {
+    const r = buildDegradedAnalysis("write me a novel");
+    expect(r.complexity).toBe("moderate");
+    expect(r.isSimpleTask).toBe(false);
+    expect(r.taskType).toBe("general");
+  });
+
+  it("marks prompt quality unavailable instead of inventing a score", () => {
+    expect(buildDegradedAnalysis("hello").promptQuality.score).toBe(-1);
+  });
+
+  it("does not report a passing security score as a real assessment", () => {
+    const r = buildDegradedAnalysis("hello");
+    expect(r.securityScore).toBe(0);
+    expect(r.securityExplanation).toMatch(/unavailable/i);
+  });
+
+  it("still derives a conversation title so the chat is not left unnamed", () => {
+    expect(buildDegradedAnalysis("write me a novel about robots").conversationTitle).toBeTruthy();
   });
 });
