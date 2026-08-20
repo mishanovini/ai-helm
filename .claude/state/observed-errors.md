@@ -62,3 +62,12 @@ Verbatim (production process log):
 Hypothesis: Claude 4.7+/5 removed sampling params; generation path sends
 temperature unconditionally. CONFIRMED by the provider's own error. Same class
 as the OpenAI max_tokens fix; missed on the Anthropic side.
+
+## 2026-08-20 16:33 — RESOLVED: full pipeline verified live on production (3cc43be)
+Reproduction: novel prompt on ai-helm-production.up.railway.app
+  16:33:47 Prompt quality: 72/100 (clarity 70 / specificity 60 / actionability 85, real suggestions)
+  16:33:47 Sentiment: positive · Style: verbose (real classifications, not defaults)
+  16:33:48 Model: Claude Opus — Selection: Creative writing rule
+  16:34:xx Opus STREAMING long-form output; zero failure/reroute lines
+Confirms: (a) reasoning-headroom hypothesis for the consolidated call — now PROVEN
+by behavior change; (b) anthropic sampling gate — no more temperature 400.
