@@ -461,6 +461,36 @@ export function getProviderStatus(availableProviders: AvailableProviders): strin
 /**
  * Select the cheapest available model for lightweight analysis tasks
  */
+/**
+ * True for OpenAI reasoning-family models (gpt-5*, o-series).
+ *
+ * Single source of truth — server/openai-params.ts re-exports this. Lives in
+ * shared/ because model selection (also shared) must avoid these for
+ * latency-critical work: they spend hidden reasoning tokens before any output,
+ * so their time-to-first-byte is far worse than their price suggests.
+ */
+export function isReasoningModel(modelId: string): boolean {
+  return /^gpt-[5-9]/.test(modelId) || /^o\d/.test(modelId);
+}
+
+/**
+ * Pick the model for the ANALYSIS role: classification, prompt optimization,
+ * validation. These calls sit serially in front of every response, so latency
+ * matters as much as price.
+ *
+ * selectCheapestModel sorts by price alone, which selects gpt-5-nano the
+ * moment an OpenAI key exists — a reasoning model that routinely takes 10-30s
+ * on the consolidated analysis prompt (observed live: 11s/15s/25s from
+ * "Starting" to first result). Preference here: cheapest NON-reasoning model
+ * first; reasoning models only when nothing else is available (the caller
+ * then caps them with reasoning_effort "minimal").
+ */
+export function selectAnalysisModel(providers: AvailableProviders): ModelOption | null {
+  const sorted = selectModelsByCost(providers);
+  if (sorted.length === 0) return null;
+  return sorted.find((m) => !isReasoningModel(m.model)) ?? sorted[0];
+}
+
 export function selectCheapestModel(providers: AvailableProviders): ModelOption | null {
   const sorted = selectModelsByCost(providers);
   return sorted.length > 0 ? sorted[0] : null;

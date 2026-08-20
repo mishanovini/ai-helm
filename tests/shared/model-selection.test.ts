@@ -10,6 +10,8 @@ import {
   type AvailableProviders,
   type ModelOption,
   type LLMAnalysisOverride,
+  selectAnalysisModel,
+  isReasoningModel,
 } from "../../shared/model-selection";
 
 // ---------------------------------------------------------------------------
@@ -494,4 +496,46 @@ describe("degraded analysis must not be read as a cheap task", () => {
     ).primary.model;
     expect(degraded).not.toBe(genuinelySimple);
   });
+});
+
+// ============================================================================
+// Regression: the analysis role must not sit behind a reasoning model
+// ============================================================================
+//
+// Observed live (2026-08-20): 11-30+ seconds from "Starting intelligent
+// analysis pipeline..." to the first result. Root cause: selectCheapestModel
+// sorts by price alone, which picks gpt-5-nano — a reasoning model that spends
+// hidden thinking tokens before any output — for the serial, latency-critical
+// classification call in front of every response.
+
+describe("selectAnalysisModel", () => {
+  it("prefers the cheapest NON-reasoning model when all providers are available", () => {
+    const m = selectAnalysisModel({ gemini: true, openai: true, anthropic: true });
+    expect(m).not.toBeNull();
+    expect(isReasoningModel(m!.model)).toBe(false);
+  });
+
+  it("still returns a reasoning model when OpenAI is the only provider", () => {
+    const m = selectAnalysisModel({ gemini: false, openai: true, anthropic: false });
+    expect(m).not.toBeNull();
+    expect(m!.provider).toBe("openai");
+  });
+
+  it("returns null with no providers", () => {
+    expect(selectAnalysisModel({ gemini: false, openai: false, anthropic: false })).toBeNull();
+  });
+
+  it("picks a cheap tier, not merely a fast one", () => {
+    const m = selectAnalysisModel({ gemini: true, openai: true, anthropic: true });
+    expect(["ultra-low", "low"]).toContain(m!.costTier);
+  });
+});
+
+describe("isReasoningModel", () => {
+  for (const id of ["gpt-5-nano", "gpt-5.2", "gpt-5-mini", "o3-mini"]) {
+    it(`${id} is a reasoning model`, () => expect(isReasoningModel(id)).toBe(true));
+  }
+  for (const id of ["gpt-4o", "gemini-2.5-flash-lite", "claude-haiku-4-5"]) {
+    it(`${id} is not`, () => expect(isReasoningModel(id)).toBe(false));
+  }
 });

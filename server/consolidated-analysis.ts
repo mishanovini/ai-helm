@@ -292,6 +292,9 @@ For prompt quality suggestions: provide 1-3 short improvement tips. If the promp
       // the whole pipeline in the degraded fallback. Give reasoning models
       // headroom; output is still bounded and cheap.
       max_completion_tokens: isReasoningModel(model.model) ? 4000 : 800,
+      // Classification does not need deep reasoning; "minimal" cuts the hidden
+      // thinking phase that dominated this call's latency.
+      ...(isReasoningModel(model.model) ? { reasoning_effort: "minimal" as const } : {}),
       ...openaiSamplingParams(model.model, 0.3),
     });
     return completion.choices[0]?.message?.content || "";

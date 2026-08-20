@@ -51,6 +51,7 @@ export async function runAnalysis(
       // Reasoning models burn hidden reasoning tokens from this budget before
       // any visible output — give them headroom (see consolidated-analysis.ts).
       max_completion_tokens: isReasoningModel(model.model) ? 2000 : 500,
+      ...(isReasoningModel(model.model) ? { reasoning_effort: "minimal" as const } : {}),
       ...openaiSamplingParams(model.model, 0.3),
     });
     return completion.choices[0]?.message?.content || '';

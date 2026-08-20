@@ -1,5 +1,7 @@
 import { WebSocket } from "ws";
 import { runConsolidatedAnalysis, buildDegradedAnalysis } from "./consolidated-analysis";
+import { anthropicRejectsSampling } from "./anthropic-params";
+import { isReasoningModel } from "./openai-params";
 import {
   optimizePrompt,
   tuneParameters,
@@ -9,7 +11,7 @@ import { generateDeepResearchResponse } from "./response-generator";
 import { scanForSensitiveData } from "./dlp-scanner";
 import {
   selectOptimalModel,
-  selectCheapestModel,
+  selectAnalysisModel,
   estimateCost,
   MODEL_CATALOG,
   AvailableProviders,
@@ -84,7 +86,10 @@ export async function runAnalysisJob(
     // Build list of models available with the user's API keys (used for retry upgrades)
     const availableModels = MODEL_CATALOG.filter(m => providers[m.provider]);
 
-    const analysisModel = selectCheapestModel(providers);
+    // Latency-aware: prefers the cheapest NON-reasoning model. Price-only
+    // selection put gpt-5-nano (a reasoning model) in front of every request
+    // and cost 10-30s of thinking time before the first analysis result.
+    const analysisModel = selectAnalysisModel(providers);
 
     if (!analysisModel) {
       sendUpdate("complete", "error", undefined, "No API keys available");
@@ -496,21 +501,45 @@ export async function runAnalysisJob(
     // ========================================================================
 
     sendUpdate("parameters", "processing");
-    try {
-      const parametersResult = await tuneParameters(
-        results.intent,
-        results.sentiment,
-        results.selectedModel.model,
-        results.optimizedPrompt,
-        analysisModel,
-        analysisApiKey
-      );
-      results.parameters = parametersResult;
-      sendUpdate("parameters", "completed", { parameters: parametersResult });
-    } catch (error: any) {
-      console.warn(`Parameter tuning failed: ${error.message}`);
-      results.parameters = { temperature: 0.7, top_p: 1.0, max_tokens: 1000 };
-      sendUpdate("parameters", "completed", { parameters: results.parameters, fallback: true });
+
+    // Modern reasoning-era models (Claude 4.7+/5, gpt-5 family) reject explicit
+    // temperature/top_p — the provider param gates strip them from the request.
+    // Spending an LLM round-trip (~5-10s, observed live) computing values that
+    // are then discarded was pure latency; only max_tokens survives, and a
+    // generous static ceiling serves that. Sampling-capable models (Gemini,
+    // Haiku, the 4.6 generation) still get real tuning.
+    const targetModel = results.selectedModel.model;
+    const samplingIgnored =
+      results.selectedModel.provider === "anthropic"
+        ? anthropicRejectsSampling(targetModel)
+        : results.selectedModel.provider === "openai"
+          ? isReasoningModel(targetModel)
+          : false;
+
+    if (samplingIgnored) {
+      results.parameters = { temperature: 0.7, top_p: 1.0, max_tokens: 8192 };
+      sendUpdate("parameters", "completed", {
+        parameters: results.parameters,
+        skipped: true,
+        reason: `${results.selectedModel.displayName} ignores sampling parameters — tuning skipped`,
+      });
+    } else {
+      try {
+        const parametersResult = await tuneParameters(
+          results.intent,
+          results.sentiment,
+          results.selectedModel.model,
+          results.optimizedPrompt,
+          analysisModel,
+          analysisApiKey
+        );
+        results.parameters = parametersResult;
+        sendUpdate("parameters", "completed", { parameters: parametersResult });
+      } catch (error: any) {
+        console.warn(`Parameter tuning failed: ${error.message}`);
+        results.parameters = { temperature: 0.7, top_p: 1.0, max_tokens: 1000 };
+        sendUpdate("parameters", "completed", { parameters: results.parameters, fallback: true });
+      }
     }
 
     phaseTimings.paramTuningMs = Date.now() - phaseStart;

@@ -18,18 +18,11 @@
  * `max_completion_tokens` and spread the sampling helper.
  */
 
-/**
- * True when the model belongs to an OpenAI family that rejects explicit
- * sampling parameters.
- *
- * Matches `gpt-5`, `gpt-5.2`, `gpt-5-nano`, `o1`, `o3-mini`, `o4-...`, etc.
- * Deliberately conservative in the safe direction: an unrecognised model is
- * treated as a legacy chat model and keeps its sampling params, which is how
- * the code behaved before this module existed.
- */
-export function isReasoningModel(modelId: string): boolean {
-  return /^gpt-[5-9]/.test(modelId) || /^o\d/.test(modelId);
-}
+// Reasoning-family detection lives in shared/model-selection.ts so model
+// selection can avoid these models for latency-critical roles; re-exported
+// here so server call sites keep one import for OpenAI param concerns.
+export { isReasoningModel } from "../shared/model-selection";
+import { isReasoningModel } from "../shared/model-selection";
 
 /**
  * Sampling parameters to spread into a Chat Completions request.
