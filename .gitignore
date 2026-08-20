@@ -37,3 +37,6 @@ yarn-error.log*
 
 # Demo key storage (encrypted, managed via admin console)
 .demo-keys.json
+
+# Claude Code session state (local tooling, not project code)
+.claude/
