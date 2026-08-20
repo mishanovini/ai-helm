@@ -52,3 +52,13 @@ Hypothesis: consolidated call still fails on this deployment, but the individual
 fallback calls now succeed (real intent + security). taskType is hardcoded
 "general" in runFallbackAnalysis, so no rule can match while degraded. CONFIRMED
 by code read: fallback had no task-classification call at all.
+
+## 2026-08-20 16:28 — LIVE 400 from Anthropic on claude-opus-5 generation
+Reproduction: novel prompt on production; Creative writing rule matched -> Claude Opus
+Verbatim (production process log):
+  Anthropic failed (400 {"type":"error","error":{"type":"invalid_request_error",
+  "message":"`temperature` is deprecated for this model."},
+  "request_id":"req_011CeEnmi9vUEAv58Ki5pp1j"}). Rerouting to GPT...
+Hypothesis: Claude 4.7+/5 removed sampling params; generation path sends
+temperature unconditionally. CONFIRMED by the provider's own error. Same class
+as the OpenAI max_tokens fix; missed on the Anthropic side.

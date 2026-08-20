@@ -11,6 +11,7 @@ import { GoogleGenAI } from '@google/genai';
 import OpenAI from 'openai';
 import Anthropic from '@anthropic-ai/sdk';
 import { openaiSamplingParams } from './openai-params';
+import { anthropicSamplingParams } from './anthropic-params';
 import type { Provider, ParameterTuning, APIKeys, ConversationMessage } from '../shared/types';
 
 /**
@@ -206,7 +207,7 @@ async function generateAnthropicResponse(
   const response = await anthropic.messages.create({
     model: model,
     max_tokens: parameters.max_tokens,
-    temperature: parameters.temperature,
+    ...anthropicSamplingParams(model, parameters.temperature),
     messages,
     ...(systemPrompt ? { system: systemPrompt } : {}),
     ...anthropicWebSearchTools(model, webSearch),
@@ -336,7 +337,7 @@ async function streamAnthropicResponse(
   const stream = anthropic.messages.stream({
     model,
     max_tokens: parameters.max_tokens,
-    temperature: parameters.temperature,
+    ...anthropicSamplingParams(model, parameters.temperature),
     messages,
     ...(systemPrompt ? { system: systemPrompt } : {}),
     ...anthropicWebSearchTools(model, webSearch),

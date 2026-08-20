@@ -7,6 +7,7 @@ import { GoogleGenAI } from "@google/genai";
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 import { openaiSamplingParams } from "./openai-params";
+import { anthropicSamplingParams } from "./anthropic-params";
 import type { ModelOption } from "../shared/model-selection";
 
 interface AnalysisResult {
@@ -56,7 +57,7 @@ export async function runAnalysis(
     const message = await anthropic.messages.create({
       model: model.model,
       max_tokens: 500,
-      temperature: 0.3,
+      ...anthropicSamplingParams(model.model, 0.3),
       system: systemPrompt,
       messages: [
         { role: "user", content: userPrompt }

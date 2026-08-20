@@ -11,6 +11,7 @@ import { storage } from "./storage";
 import { GoogleGenAI } from "@google/genai";
 import OpenAI from "openai";
 import { openaiSamplingParams } from "./openai-params";
+import { anthropicSamplingParams } from "./anthropic-params";
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import {
@@ -551,7 +552,7 @@ async function callNLEditSingle(
     const msg = await anthropic.messages.create({
       model: model.model,
       max_tokens: 4000,
-      temperature: 0.3,
+      ...anthropicSamplingParams(model.model, 0.3),
       messages: [{ role: "user", content: prompt }],
     });
     const content = msg.content[0];

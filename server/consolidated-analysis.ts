@@ -16,6 +16,7 @@ import { GoogleGenAI } from "@google/genai";
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 import { openaiSamplingParams } from "./openai-params";
+import { anthropicSamplingParams } from "./anthropic-params";
 import { z } from "zod";
 import type { ModelOption } from "../shared/model-selection";
 import { CORE_TASK_TYPES, type ConsolidatedAnalysisResult, type PromptQuality } from "../shared/types";
@@ -294,7 +295,7 @@ For prompt quality suggestions: provide 1-3 short improvement tips. If the promp
     const msg = await anthropic.messages.create({
       model: model.model,
       max_tokens: 800,
-      temperature: 0.3,
+      ...anthropicSamplingParams(model.model, 0.3),
       system: systemPrompt,
       messages: [{ role: "user", content: userContent }],
     });
