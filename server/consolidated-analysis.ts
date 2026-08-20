@@ -24,6 +24,7 @@ import {
   analyzeSentiment,
   analyzeStyle,
   analyzeSecurityRisk,
+  analyzeTaskClassification,
 } from "./universal-analysis";
 
 // Zod schema for validating the consolidated analysis JSON response.
@@ -391,7 +392,7 @@ export async function runConsolidatedAnalysis(
       "Consolidated analysis failed, falling back to individual calls:",
       error.message
     );
-    return runFallbackAnalysis(message, model, apiKey);
+    return runFallbackAnalysis(message, model, apiKey, customTaskTypes);
   }
 }
 
@@ -441,14 +442,22 @@ async function runFallbackAnalysis(
   message: string,
   model: ModelOption,
   apiKey: string,
+  customTaskTypes?: CustomTaskType[],
 ): Promise<ConsolidatedAnalysisResult> {
-  const [intentResult, sentimentResult, styleResult] = await Promise.all([
+  const [intentResult, sentimentResult, styleResult, taskResult] = await Promise.all([
     analyzeIntent(message, model, apiKey).catch(() => ({ intent: "general" })),
     analyzeSentiment(message, model, apiKey).catch(() => ({
       sentiment: "neutral",
       detail: "Analysis unavailable",
     })),
     analyzeStyle(message, model, apiKey).catch(() => ({ style: "neutral" })),
+    // Task classification previously did not exist on this path: taskType was
+    // hardcoded to "general", so while degraded, NO router rule could ever match
+    // and every prompt fell to the catch-all model. A failed classification
+    // still degrades to general/moderate — but a successful one now routes.
+    analyzeTaskClassification(message, model, apiKey, customTaskTypes).catch(
+      () => ({ taskType: "general", complexity: "moderate" as const })
+    ),
   ]);
 
   // Security analysis via LLM — no keyword floor scores
@@ -509,12 +518,12 @@ async function runFallbackAnalysis(
     blockReasonId,
     promptQuality: { score, clarity, specificity, actionability, suggestions },
 
-    // Conservative defaults — no keyword classification.
-    // `degraded` tells the router these are placeholders, NOT a judgement that
-    // the task is cheap; selectOptimalModel skips its cheap lane when it is set.
+    // `degraded` marks the hints that are still placeholders (premium flags,
+    // prompt quality); selectOptimalModel skips its cheap lane when it is set.
+    // taskType/complexity are REAL when the classification call succeeded.
     degraded: true,
-    taskType: "general",
-    complexity: "moderate",
+    taskType: taskResult.taskType,
+    complexity: taskResult.complexity,
     isSpeedCritical: false,
     isSimpleTask: false,
     requiresDeepReasoning: false,

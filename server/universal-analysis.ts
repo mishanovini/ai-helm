@@ -100,6 +100,60 @@ Respond with ONLY the intent description, nothing else.`;
 /**
  * Analyze sentiment using any available model
  */
+/**
+ * Classify task type + complexity individually.
+ *
+ * Exists for the fallback path: when the consolidated call fails, the other
+ * individual analyzers recover intent/sentiment/style/security, but task
+ * classification used to be silently hardcoded to "general"/"moderate" — which
+ * meant NO router rule could ever match while the pipeline was degraded, and
+ * every prompt fell to the catch-all model regardless of what it asked for.
+ */
+export async function analyzeTaskClassification(
+  message: string,
+  model: ModelOption,
+  apiKey: string,
+  customTaskTypes?: { type: string; description: string }[]
+): Promise<{ taskType: string; complexity: "simple" | "moderate" | "complex" }> {
+  const customLines = (customTaskTypes ?? [])
+    .map((t) => `- "${t.type}"${t.description ? `: ${t.description}` : ""}`)
+    .join("\n");
+
+  const systemPrompt = `Classify the user's message. Respond with ONLY two words separated by a space: <taskType> <complexity>
+
+taskType — one of: coding, math, creative, conversation, analysis, general${customLines ? `\nCustom types also allowed:\n${customLines}` : ""}
+complexity — one of: simple, moderate, complex
+
+Guidance:
+- creative: writing stories, novels, poems, scripts, marketing copy
+- coding: writing or debugging code
+- math: calculations, proofs, quantitative reasoning
+- analysis: research, comparisons, evaluations, deep dives
+- conversation: casual chat, opinions, advice
+- general: anything else
+- simple: trivial lookups, greetings, one-line answers
+- complex: multi-step reasoning, long-form output, deep expertise
+
+Examples:
+"write a novel about AI" -> creative moderate
+"what is 2+2" -> math simple
+"hi how are you" -> conversation simple
+"debug this race condition in my scheduler" -> coding complex`;
+
+  const response = await runAnalysis(model, apiKey, systemPrompt, message);
+  const parts = response.trim().toLowerCase().split(/\s+/);
+
+  const coreTypes = new Set(["coding", "math", "creative", "conversation", "analysis", "general"]);
+  const customSet = new Set((customTaskTypes ?? []).map((t) => t.type.toLowerCase()));
+  const taskType = parts.find((p) => coreTypes.has(p) || customSet.has(p)) ?? "general";
+
+  const complexities = new Set(["simple", "moderate", "complex"]);
+  const complexity = (parts.find((p) => complexities.has(p)) ?? "moderate") as
+    "simple" | "moderate" | "complex";
+
+  return { taskType, complexity };
+}
+
 export async function analyzeSentiment(
   message: string,
   model: ModelOption,
