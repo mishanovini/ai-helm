@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { getDefaultRules, extractCustomTaskTypes } from "../../server/dynamic-router";
+import { getDefaultRules, extractCustomTaskTypes, evaluateRules } from "../../server/dynamic-router";
 import { CORE_TASK_TYPES, type RouterRule, type ConsolidatedAnalysisResult } from "../../shared/types";
 import type { AvailableProviders } from "../../shared/model-selection";
 
@@ -483,5 +483,74 @@ describe("Custom taskType matching", () => {
     const analysisCore = makeAnalysis({ taskType: "coding" });
     expect(matchesRule(rule, analysisCustom, "test")).toBe(true);
     expect(matchesRule(rule, analysisCore, "test")).toBe(true);
+  });
+});
+
+// ============================================================================
+// Regression: the rules shown in the UI must be the rules that actually run
+// ============================================================================
+//
+// Previously evaluateRules() returned null whenever no config was persisted OR
+// the config could not be read. The caller then fell through to
+// selectOptimalModel's decision tree — a second, separately-implemented set of
+// defaults that had drifted from getDefaultRules(). Meanwhile
+// GET /api/router/config returns getDefaultRules() to the UI when nothing is
+// saved, so the Router page displayed rules the engine was not running. On the
+// production deployment /api/router/config returned {"config": null} and a
+// "write a novel" prompt was routed to Gemini Flash-Lite as a "Standard task"
+// instead of matching the Creative writing rule.
+//
+// These tests exercise the REAL evaluateRules. The suite runs without
+// DATABASE_URL, which exercises the config-unreadable path specifically.
+
+describe("evaluateRules without a persisted config", () => {
+  const allProviders: AvailableProviders = { gemini: true, openai: true, anthropic: true };
+
+  const analysis = (o: Partial<ConsolidatedAnalysisResult> = {}): ConsolidatedAnalysisResult =>
+    ({
+      intent: "test", sentiment: "neutral", sentimentDetail: "", style: "neutral",
+      securityScore: 0, securityExplanation: "", conversationTitle: "t",
+      promptQuality: { score: 50, clarity: 50, specificity: 50, actionability: 50, suggestions: [] },
+      taskType: "general", complexity: "moderate", isSpeedCritical: false,
+      isSimpleTask: false, requiresDeepReasoning: false, requiresMultimodal: false,
+      isSubstantiveCreative: false, useDeepResearch: false, requiresWebSearch: false,
+      contextRelevance: "low", ...o,
+    }) as ConsolidatedAnalysisResult;
+
+  const route = (o: Partial<ConsolidatedAnalysisResult>) =>
+    evaluateRules(
+      { message: "m".repeat(300), analysis: analysis(o), availableProviders: allProviders },
+      "test-org",
+      null,
+    );
+
+  it("routes rather than returning null", async () => {
+    expect(await route({})).not.toBeNull();
+  });
+
+  it("matches the Creative writing rule for a novel request", async () => {
+    const result = await route({
+      taskType: "creative", complexity: "moderate", isSubstantiveCreative: true,
+    });
+    expect(result?.matchedRuleName).toBe("Creative writing");
+    expect(result?.model.provider).toBe("anthropic");
+    expect(result?.model.costTier).not.toBe("ultra-low");
+  });
+
+  it("matches the Complex coding rule for moderate coding work", async () => {
+    const result = await route({ taskType: "coding", complexity: "moderate" });
+    expect(result?.matchedRuleName).toBe("Complex coding");
+    expect(result?.model.costTier).not.toBe("ultra-low");
+  });
+
+  it("still uses the cheap rule for genuinely simple tasks", async () => {
+    const result = await route({ complexity: "simple", isSimpleTask: true });
+    expect(result?.matchedRuleName).toBe("Simple & fast tasks");
+  });
+
+  it("falls to catch-all — not the cheapest model — when nothing matches", async () => {
+    const result = await route({ taskType: "general", complexity: "moderate" });
+    expect(result?.matchedRuleName).toBeNull();
+    expect(result?.model.costTier).not.toBe("ultra-low");
   });
 });
