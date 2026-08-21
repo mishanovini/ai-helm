@@ -537,7 +537,10 @@ export function getAnalysisModels(providers: AvailableProviders): ModelOption[] 
       provider: "openai",
       model: OPENAI_ANALYSIS_MODELS[0],
       displayName: "GPT Chat (fast)",
-      costTier: "low",
+      // chat-latest is priced at 5.00/30.00 (verified 2026-08-21) — expensive
+      // per token, but analysis calls are ~1.5k tokens (~1.5 cents) and this
+      // entry only serves as cross-provider failover behind Gemini Flash-Lite.
+      costTier: "high",
       speedTier: "ultra-fast",
       contextWindow: 1_000_000,
       strengths: ["speed", "analysis-role"],

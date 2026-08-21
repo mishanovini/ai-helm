@@ -10,8 +10,11 @@
  * - Code shouldn't need updates when "gemini-3.1-pro" becomes "gemini-4.0-pro"
  * - The alias registry is the single source of truth for model metadata
  *
- * Last updated: 2026-08-21 — verified against LIVE provider model lists via the
- * production deployment's discovery service (GET /api/models/live; zero errors).
+ * Last updated: 2026-08-21 — model IDs verified against LIVE provider model
+ * lists via the production deployment's discovery service (GET /api/models/live;
+ * zero errors), and pricing verified the same day against the providers' public
+ * pricing pages (ai.google.dev/gemini-api/docs/pricing,
+ * developers.openai.com/api/docs/pricing, platform.claude.com pricing docs).
  *
  * IMPORTANT: these defaultModelId values are only a floor. They are superseded at
  * runtime by the discovery service — but ONLY if the server has provider keys of
@@ -82,7 +85,7 @@ const MODEL_FAMILIES: ModelFamily[] = [
     strengths: ["speed", "cost", "high-volume", "simple-tasks"],
     idPattern: /^gemini-[\d.]+-flash-lite/,
     defaultModelId: "gemini-3.5-flash-lite",
-    pricing: { input: 0.10, output: 0.40 },
+    pricing: { input: 0.30, output: 2.50 },
     webSearchCapable: true,
   },
   {
@@ -95,7 +98,8 @@ const MODEL_FAMILIES: ModelFamily[] = [
     strengths: ["balanced", "multimodal", "production", "agents"],
     idPattern: /^gemini-[\d.]+-flash(?:-preview)?$/,
     defaultModelId: "gemini-3.7-flash",
-    pricing: { input: 0.50, output: 3.00 },
+    // Promotional through 2026-12-31; rises to 1.50/7.50 on 2027-01-01.
+    pricing: { input: 0.75, output: 3.75 },
     webSearchCapable: true,
   },
   {
@@ -123,7 +127,7 @@ const MODEL_FAMILIES: ModelFamily[] = [
     strengths: ["speed", "mobile", "edge", "high-volume"],
     idPattern: /^gpt-[\d.]+-nano/,
     defaultModelId: "gpt-5.4-nano",
-    pricing: { input: 0.05, output: 0.40 },
+    pricing: { input: 0.20, output: 1.25 },
     webSearchCapable: true,
   },
   {
@@ -136,20 +140,22 @@ const MODEL_FAMILIES: ModelFamily[] = [
     strengths: ["balanced", "cost-efficient", "general-purpose"],
     idPattern: /^gpt-[\d.]+-mini/,
     defaultModelId: "gpt-5.4-mini",
-    pricing: { input: 0.25, output: 2.00 },
+    pricing: { input: 0.75, output: 4.50 },
     webSearchCapable: true,
   },
   {
     alias: "gpt",
     provider: "openai",
     displayName: "GPT",
-    costTier: "medium",
+    // gpt-5.5 at 5.00/30.00 prices above Claude Opus 5 — this is a premium
+    // flagship, not a mid-tier model.
+    costTier: "high",
     speedTier: "medium",
     contextWindow: 400_000,
     strengths: ["conversation", "multimodal", "reasoning", "agentic", "general"],
     idPattern: /^gpt-[\d.]+$/,
     defaultModelId: "gpt-5.5",
-    pricing: { input: 1.75, output: 14.00 },
+    pricing: { input: 5.00, output: 30.00 },
     webSearchCapable: true,
   },
 
@@ -178,7 +184,9 @@ const MODEL_FAMILIES: ModelFamily[] = [
     strengths: ["best-coding", "complex-agents", "system-design", "production", "agentic-search"],
     idPattern: /^claude-sonnet/,
     defaultModelId: "claude-sonnet-5",
-    pricing: { input: 3.00, output: 15.00 },
+    // Sonnet 5 launch pricing was made permanent (the 3.00/15.00 increase
+    // scheduled for 2026-09-01 was cancelled).
+    pricing: { input: 2.00, output: 10.00 },
     webSearchCapable: true,
   },
   {

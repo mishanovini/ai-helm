@@ -326,12 +326,14 @@ describe("selectCheapestModel", () => {
 describe("estimateCost", () => {
   it("should calculate cost based on pricing", () => {
     const model = MODEL_CATALOG.find((m) => /^gemini-[\d.]+-flash-lite/.test(m.model))!;
+    const pricing = MODEL_PRICING[model.model];
     const result = estimateCost(model, 1000, 500);
-    // Input: 1000/1M * 0.10 = 0.0001
-    // Output: 500/1M * 0.40 = 0.0002
-    expect(result.inputCost).toBeCloseTo(0.0001, 6);
-    expect(result.outputCost).toBeCloseTo(0.0002, 6);
-    expect(result.totalCost).toBeCloseTo(0.0003, 6);
+    // Derive expectations from the registry's own pricing map — hardcoded
+    // dollar values here would cement stale prices the same way literal model
+    // IDs cemented stale versions.
+    expect(result.inputCost).toBeCloseTo((1000 / 1_000_000) * pricing.input, 8);
+    expect(result.outputCost).toBeCloseTo((500 / 1_000_000) * pricing.output, 8);
+    expect(result.totalCost).toBeCloseTo(result.inputCost + result.outputCost, 8);
   });
 
   it("should format display text for very small costs", () => {
