@@ -1280,6 +1280,31 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // ========================================================================
 
   /** Get real-time operational status of all AI providers */
+  /**
+   * Live model inventory — read-only, public, zero provider calls per hit.
+   *
+   * Serves the LAST discovery report (boot + daily scheduler + admin-triggered
+   * runs populate it), so it cannot be used to hammer provider APIs. Exists so
+   * the deployment can always answer "which model IDs does each provider
+   * actually serve right now" — the question that stale hardcoded registries
+   * quietly stop answering.
+   */
+  app.get("/api/models/live", (_req, res) => {
+    const report = getLastDiscoveryReport();
+    if (!report) {
+      return res.status(503).json({
+        error: "Model discovery has not completed yet. It runs ~30s after boot when server-side keys are configured.",
+      });
+    }
+    res.json({
+      timestamp: report.timestamp,
+      aliases: resolveAllAliases(),
+      discoveredModels: report.discoveredModels,
+      changes: report.results.filter((r) => r.changed),
+      errors: report.errors,
+    });
+  });
+
   app.get("/api/providers/status", async (_req, res) => {
     try {
       const status = await getAllProviderStatuses();

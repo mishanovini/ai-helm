@@ -39,6 +39,13 @@ export interface DiscoveryReport {
   results: DiscoveryResult[];
   errors: string[];
   hasUpdates: boolean;
+  /**
+   * Raw model IDs each provider's list API returned during this run — the
+   * ground truth the alias matching worked from. Kept on the report so the
+   * deployment can answer "what models actually exist right now" without a
+   * second round of provider calls.
+   */
+  discoveredModels: { gemini: string[]; openai: string[]; anthropic: string[] };
 }
 
 interface DiscoveryKeys {
@@ -156,6 +163,7 @@ export async function runDiscovery(apiKeys: DiscoveryKeys): Promise<DiscoveryRep
     results: [],
     errors: [],
     hasUpdates: false,
+    discoveredModels: { gemini: [], openai: [], anthropic: [] },
   };
 
   const families = getModelFamilies();
@@ -194,6 +202,12 @@ export async function runDiscovery(apiKeys: DiscoveryKeys): Promise<DiscoveryRep
   }
 
   await Promise.all(discoveryPromises);
+
+  report.discoveredModels = {
+    gemini: [...providerModels.gemini].sort(),
+    openai: [...providerModels.openai].sort(),
+    anthropic: [...providerModels.anthropic].sort(),
+  };
 
   // Match discovered models to families
   for (const family of families) {
