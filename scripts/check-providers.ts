@@ -64,9 +64,11 @@ const LISTERS: Record<Provider, (k: string) => Promise<string[]>> = {
 };
 
 function extractVersion(id: string): number {
-  const m = id.match(/(\d+)[-.](\d+)/);
+  // Mirror of server/model-discovery.ts — date suffixes stripped first.
+  const base = id.replace(/-\d{4}-\d{2}-\d{2}$/, "").replace(/-\d{8}$/, "");
+  const m = base.match(/(\d+)[-.](\d+)/);
   if (m) return parseFloat(`${m[1]}.${m[2]}`);
-  const s = id.match(/(\d+)/);
+  const s = base.match(/(\d+)/);
   return s ? parseInt(s[1], 10) : 0;
 }
 

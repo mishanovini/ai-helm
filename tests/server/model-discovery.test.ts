@@ -248,8 +248,10 @@ describe("resetToDefaults", () => {
     updateResolvedModel("gemini-pro", "gemini-99.0-pro");
     updateResolvedModel("gpt", "gpt-99");
     resetToDefaults();
-    expect(resolveAlias("gemini-pro")).toBe("gemini-3.1-pro-preview");
-    expect(resolveAlias("gpt")).toBe("gpt-5.2");
+    // Assert the invariant (defaults restored), not literal version IDs.
+    for (const family of getModelFamilies()) {
+      expect(resolveAlias(family.alias)).toBe(family.defaultModelId);
+    }
   });
 });
 
@@ -289,5 +291,53 @@ describe("idPattern matching", () => {
     expect(family.idPattern.test("claude-haiku-5-0")).toBe(true);
     expect(family.idPattern.test("claude-haiku-4-5-20250514")).toBe(true);
     expect(family.idPattern.test("claude-sonnet-4-5")).toBe(false);
+  });
+});
+
+// ============================================================================
+// Regression: date-suffixed model IDs must not outrank newer versions
+// ============================================================================
+//
+// Observed live on production 2026-08-21 (GET /api/models/live): discovery
+// resolved gpt-nano to "gpt-5-nano-2025-08-07" while "gpt-5.4-nano" was in the
+// same list — the date suffix parsed as version 2025.08 and beat 5.4. All IDs
+// below are real entries from that day's provider lists.
+
+import { extractVersion, findBestMatch } from "../../server/model-discovery";
+
+describe("extractVersion with date-suffixed IDs", () => {
+  it("strips -YYYY-MM-DD suffixes", () => {
+    expect(extractVersion("gpt-5-nano-2025-08-07")).toBe(5);
+    expect(extractVersion("gpt-5.4-nano-2026-03-17")).toBe(5.4);
+    expect(extractVersion("gpt-5.5-2026-04-23")).toBe(5.5);
+  });
+  it("strips -YYYYMMDD suffixes", () => {
+    expect(extractVersion("claude-haiku-4-5-20251001")).toBe(4.5);
+    expect(extractVersion("claude-sonnet-4-5-20250929")).toBe(4.5);
+  });
+  it("keeps plain versions intact", () => {
+    expect(extractVersion("gpt-5.4-nano")).toBe(5.4);
+    expect(extractVersion("gemini-3.7-flash")).toBe(3.7);
+    expect(extractVersion("claude-opus-5")).toBe(5);
+  });
+});
+
+describe("findBestMatch against the 2026-08-21 live lists", () => {
+  const fam = (alias: string) => getModelFamilies().find((f) => f.alias === alias)!;
+
+  it("picks gpt-5.4-nano over the dated 5.0 snapshot", () => {
+    const ids = ["gpt-5-nano", "gpt-5-nano-2025-08-07", "gpt-5.4-nano", "gpt-5.4-nano-2026-03-17"];
+    expect(findBestMatch(ids, fam("gpt-nano"))).toBe("gpt-5.4-nano");
+  });
+  it("picks gemini-3.7-flash over 3.5/3.6 and old previews", () => {
+    const ids = ["gemini-2.5-flash", "gemini-3-flash-preview", "gemini-3.5-flash", "gemini-3.6-flash", "gemini-3.7-flash"];
+    expect(findBestMatch(ids, fam("gemini-flash"))).toBe("gemini-3.7-flash");
+  });
+  it("picks the dated haiku when it is the only haiku served", () => {
+    expect(findBestMatch(["claude-haiku-4-5-20251001"], fam("claude-haiku"))).toBe("claude-haiku-4-5-20251001");
+  });
+  it("picks gpt-5.5 as the flagship over 5.4/5.2/4.1", () => {
+    const ids = ["gpt-4", "gpt-4.1", "gpt-5", "gpt-5.1", "gpt-5.2", "gpt-5.4", "gpt-5.5"];
+    expect(findBestMatch(ids, fam("gpt"))).toBe("gpt-5.5");
   });
 });

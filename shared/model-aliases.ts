@@ -10,7 +10,8 @@
  * - Code shouldn't need updates when "gemini-3.1-pro" becomes "gemini-4.0-pro"
  * - The alias registry is the single source of truth for model metadata
  *
- * Last updated: 2026-08-20
+ * Last updated: 2026-08-21 — verified against LIVE provider model lists via the
+ * production deployment's discovery service (GET /api/models/live; zero errors).
  *
  * IMPORTANT: these defaultModelId values are only a floor. They are superseded at
  * runtime by the discovery service — but ONLY if the server has provider keys of
@@ -80,7 +81,7 @@ const MODEL_FAMILIES: ModelFamily[] = [
     contextWindow: 1_000_000,
     strengths: ["speed", "cost", "high-volume", "simple-tasks"],
     idPattern: /^gemini-[\d.]+-flash-lite/,
-    defaultModelId: "gemini-2.5-flash-lite",
+    defaultModelId: "gemini-3.5-flash-lite",
     pricing: { input: 0.10, output: 0.40 },
     webSearchCapable: true,
   },
@@ -93,7 +94,7 @@ const MODEL_FAMILIES: ModelFamily[] = [
     contextWindow: 1_000_000,
     strengths: ["balanced", "multimodal", "production", "agents"],
     idPattern: /^gemini-[\d.]+-flash(?:-preview)?$/,
-    defaultModelId: "gemini-3-flash-preview",
+    defaultModelId: "gemini-3.7-flash",
     pricing: { input: 0.50, output: 3.00 },
     webSearchCapable: true,
   },
@@ -121,7 +122,7 @@ const MODEL_FAMILIES: ModelFamily[] = [
     contextWindow: 400_000,
     strengths: ["speed", "mobile", "edge", "high-volume"],
     idPattern: /^gpt-[\d.]+-nano/,
-    defaultModelId: "gpt-5-nano",
+    defaultModelId: "gpt-5.4-nano",
     pricing: { input: 0.05, output: 0.40 },
     webSearchCapable: true,
   },
@@ -134,7 +135,7 @@ const MODEL_FAMILIES: ModelFamily[] = [
     contextWindow: 400_000,
     strengths: ["balanced", "cost-efficient", "general-purpose"],
     idPattern: /^gpt-[\d.]+-mini/,
-    defaultModelId: "gpt-5-mini",
+    defaultModelId: "gpt-5.4-mini",
     pricing: { input: 0.25, output: 2.00 },
     webSearchCapable: true,
   },
@@ -147,7 +148,7 @@ const MODEL_FAMILIES: ModelFamily[] = [
     contextWindow: 400_000,
     strengths: ["conversation", "multimodal", "reasoning", "agentic", "general"],
     idPattern: /^gpt-[\d.]+$/,
-    defaultModelId: "gpt-5.2",
+    defaultModelId: "gpt-5.5",
     pricing: { input: 1.75, output: 14.00 },
     webSearchCapable: true,
   },
@@ -163,7 +164,7 @@ const MODEL_FAMILIES: ModelFamily[] = [
     contextWindow: 200_000,
     strengths: ["speed", "coding", "extended-thinking", "ui-scaffolding"],
     idPattern: /^claude-haiku/,
-    defaultModelId: "claude-haiku-4-5",
+    defaultModelId: "claude-haiku-4-5-20251001",
     pricing: { input: 1.00, output: 5.00 },
     webSearchCapable: false,
   },

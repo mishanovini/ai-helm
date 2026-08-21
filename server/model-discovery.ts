@@ -116,14 +116,22 @@ async function discoverAnthropicModels(apiKey: string): Promise<string[]> {
  *   "claude-sonnet-4-5" → 4.5
  *   "claude-sonnet-4-5-20250514" → 4.5
  */
-function extractVersion(modelId: string): number {
-  // Try to extract version pattern like X.Y or just X from model IDs
-  // Match digits (with optional decimals) near the start or after provider prefix
-  const match = modelId.match(/(\d+)[-.](\d+)/);
+export function extractVersion(modelId: string): number {
+  // Strip date-style suffixes BEFORE version extraction. Without this,
+  // "gpt-5-nano-2025-08-07" parses as version 2025.08 and outranks
+  // "gpt-5.4-nano" (5.4) — observed live on production 2026-08-21: discovery
+  // resolved gpt-nano to the dated snapshot of the OLD 5.0 nano instead of
+  // the current 5.4 nano. Handles both -YYYY-MM-DD and -YYYYMMDD forms.
+  const base = modelId
+    .replace(/-\d{4}-\d{2}-\d{2}$/, "")
+    .replace(/-\d{8}$/, "");
+
+  // Version pattern like X.Y or just X, after the provider prefix
+  const match = base.match(/(\d+)[-.](\d+)/);
   if (match) {
     return parseFloat(`${match[1]}.${match[2]}`);
   }
-  const singleMatch = modelId.match(/(\d+)/);
+  const singleMatch = base.match(/(\d+)/);
   if (singleMatch) {
     return parseInt(singleMatch[1], 10);
   }
@@ -135,7 +143,7 @@ function extractVersion(modelId: string): number {
  * Prefers the highest version number. For ties, prefers the shortest ID
  * (without date suffixes).
  */
-function findBestMatch(modelIds: string[], family: ModelFamily): string | null {
+export function findBestMatch(modelIds: string[], family: ModelFamily): string | null {
   const matches = modelIds.filter((id) => family.idPattern.test(id));
   if (matches.length === 0) return null;
 

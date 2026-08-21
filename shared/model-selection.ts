@@ -470,6 +470,10 @@ export function getProviderStatus(availableProviders: AvailableProviders): strin
  * so their time-to-first-byte is far worse than their price suggests.
  */
 export function isReasoningModel(modelId: string): boolean {
+  // The gpt-5.x "-chat" line (gpt-5.3-chat-latest, chat-latest, ...) is
+  // OpenAI's NON-reasoning conversational variant of the gpt-5 family —
+  // exclude it before the family match.
+  if (/-chat/.test(modelId) || modelId === "chat-latest") return false;
   return /^gpt-[5-9]/.test(modelId) || /^o\d/.test(modelId);
 }
 
@@ -489,13 +493,14 @@ export function isReasoningModel(modelId: string): boolean {
  * OpenAI's designated analysis-role model.
  *
  * The alias registry's OpenAI families are all gpt-5 reasoning models — right
- * for GENERATION routing, banned for the analysis role. OpenAI's fast
- * non-reasoning line lives here instead, ordered by preference; the first is
- * used, and the orchestrator's cross-provider failover covers the rest (a 404
- * rethrows and analysis switches provider). Verified against the live model
- * list by `npm run check:providers`.
+ * for GENERATION routing, banned for the analysis role. OpenAI's NON-reasoning
+ * line is the gpt-5.x "-chat" family; all three entries below were confirmed
+ * present in OpenAI's live model list on 2026-08-21 (production discovery,
+ * GET /api/models/live). Ordered by preference — newest versioned chat model,
+ * the rolling "chat-latest" pointer, then the legacy 4.1 nano as a deep
+ * fallback. On failure the orchestrator switches provider entirely.
  */
-export const OPENAI_ANALYSIS_MODELS = ["gpt-4.1-nano", "gpt-4o-mini"] as const;
+export const OPENAI_ANALYSIS_MODELS = ["gpt-5.3-chat-latest", "chat-latest", "gpt-4.1-nano"] as const;
 
 /**
  * The designated analysis-role model for each configured provider, ordered by
@@ -531,8 +536,8 @@ export function getAnalysisModels(providers: AvailableProviders): ModelOption[] 
     roster.push({
       provider: "openai",
       model: OPENAI_ANALYSIS_MODELS[0],
-      displayName: "GPT-4.1 Nano",
-      costTier: "ultra-low",
+      displayName: "GPT Chat (fast)",
+      costTier: "low",
       speedTier: "ultra-fast",
       contextWindow: 1_000_000,
       strengths: ["speed", "analysis-role"],
