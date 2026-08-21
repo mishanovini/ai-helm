@@ -23,6 +23,7 @@ import { GoogleGenAI } from "@google/genai";
 import OpenAI from "openai";
 import Anthropic from "@anthropic-ai/sdk";
 import { getModelFamilies } from "../shared/model-aliases";
+import { getAnalysisModels } from "../shared/model-selection";
 
 type Provider = "gemini" | "openai" | "anthropic";
 
@@ -128,6 +129,18 @@ async function main() {
     }
     console.log(`  ${f.alias.padEnd(20)} ${f.defaultModelId.padEnd(28)} ${verdict}`);
     if (matches.length === 0) problems++;
+  }
+
+  console.log("\n=== Analysis-role models (fast, non-reasoning — one per provider) ===");
+  for (const m of getAnalysisModels({ gemini: true, openai: true, anthropic: true })) {
+    const models = live[m.provider];
+    if (!models) {
+      console.log(`  ${m.provider.padEnd(10)} ${m.model.padEnd(28)} SKIPPED (no working key)`);
+      continue;
+    }
+    const exists = models.includes(m.model);
+    if (!exists) problems++;
+    console.log(`  ${m.provider.padEnd(10)} ${m.model.padEnd(28)} ${exists ? "ok" : "MISSING at provider — analysis will fail over to the next provider"}`);
   }
 
   console.log(

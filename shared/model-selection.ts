@@ -485,17 +485,73 @@ export function isReasoningModel(modelId: string): boolean {
  * first; reasoning models only when nothing else is available (the caller
  * then caps them with reasoning_effort "minimal").
  */
+/**
+ * OpenAI's designated analysis-role model.
+ *
+ * The alias registry's OpenAI families are all gpt-5 reasoning models — right
+ * for GENERATION routing, banned for the analysis role. OpenAI's fast
+ * non-reasoning line lives here instead, ordered by preference; the first is
+ * used, and the orchestrator's cross-provider failover covers the rest (a 404
+ * rethrows and analysis switches provider). Verified against the live model
+ * list by `npm run check:providers`.
+ */
+export const OPENAI_ANALYSIS_MODELS = ["gpt-4.1-nano", "gpt-4o-mini"] as const;
+
+/**
+ * The designated analysis-role model for each configured provider, ordered by
+ * expected latency/cost (Gemini Flash-Lite, then OpenAI's fast non-reasoning
+ * model, then Claude Haiku).
+ *
+ * Operator directive (2026-08-20): every provider has a performant
+ * non-reasoning model — the analysis role SWITCHES BETWEEN providers on
+ * failure and never lands on a reasoning model. There is deliberately no
+ * "last resort" that widens this roster.
+ */
+export function getAnalysisModels(providers: AvailableProviders): ModelOption[] {
+  const roster: ModelOption[] = [];
+  const fromFamily = (alias: string): ModelOption | null => {
+    const f = getModelFamilies().find((fam) => fam.alias === alias);
+    if (!f) return null;
+    return {
+      provider: f.provider,
+      model: resolveAlias(f.alias),
+      displayName: f.displayName,
+      costTier: f.costTier,
+      speedTier: f.speedTier,
+      contextWindow: f.contextWindow,
+      strengths: f.strengths,
+    };
+  };
+
+  if (providers.gemini) {
+    const m = fromFamily("gemini-flash-lite");
+    if (m) roster.push(m);
+  }
+  if (providers.openai) {
+    roster.push({
+      provider: "openai",
+      model: OPENAI_ANALYSIS_MODELS[0],
+      displayName: "GPT-4.1 Nano",
+      costTier: "ultra-low",
+      speedTier: "ultra-fast",
+      contextWindow: 1_000_000,
+      strengths: ["speed", "analysis-role"],
+    });
+  }
+  if (providers.anthropic) {
+    const m = fromFamily("claude-haiku");
+    if (m) roster.push(m);
+  }
+  return roster;
+}
+
+/**
+ * Primary analysis-role model. Null ONLY when no provider is configured —
+ * every provider has a designated fast, non-reasoning model (see
+ * getAnalysisModels), so "only reasoning models available" cannot happen.
+ */
 export function selectAnalysisModel(providers: AvailableProviders): ModelOption | null {
-  const sorted = selectModelsByCost(providers);
-  // INVARIANT (operator directive 2026-08-20): the analysis role NEVER runs on
-  // a reasoning model — not even as a last resort. Analysis is a serial,
-  // latency-critical step in front of every response; a reasoning model's
-  // hidden thinking phase is unacceptable there. When no non-reasoning model
-  // is available, return null: the orchestrator skips LLM analysis (degraded)
-  // and generation still proceeds. Detection covers the OpenAI reasoning
-  // families (gpt-5*, o-series) — extend isReasoningModel if other providers
-  // ship forced-thinking models.
-  return sorted.find((m) => !isReasoningModel(m.model)) ?? null;
+  return getAnalysisModels(providers)[0] ?? null;
 }
 
 export function selectCheapestModel(providers: AvailableProviders): ModelOption | null {

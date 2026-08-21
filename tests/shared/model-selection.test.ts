@@ -12,6 +12,7 @@ import {
   type LLMAnalysisOverride,
   selectAnalysisModel,
   isReasoningModel,
+  getAnalysisModels,
 } from "../../shared/model-selection";
 
 // ---------------------------------------------------------------------------
@@ -515,11 +516,28 @@ describe("selectAnalysisModel", () => {
     expect(isReasoningModel(m!.model)).toBe(false);
   });
 
-  it("returns null — NOT a reasoning model — when OpenAI is the only provider", () => {
-    // Operator directive 2026-08-20: analysis never runs on a reasoning model,
-    // not even as a last resort. The orchestrator handles null by skipping LLM
-    // analysis and continuing generation degraded.
-    expect(selectAnalysisModel({ gemini: false, openai: true, anthropic: false })).toBeNull();
+  it("uses OpenAI's fast NON-reasoning model when OpenAI is the only provider", () => {
+    // Operator directive 2026-08-20 (refined): every provider has a performant
+    // non-reasoning model — OpenAI-only must yield its designated fast model,
+    // never a gpt-5 reasoning model and never null.
+    const m = selectAnalysisModel({ gemini: false, openai: true, anthropic: false });
+    expect(m).not.toBeNull();
+    expect(m!.provider).toBe("openai");
+    expect(isReasoningModel(m!.model)).toBe(false);
+  });
+
+  it("provides one designated analysis model per configured provider", () => {
+    const roster = getAnalysisModels({ gemini: true, openai: true, anthropic: true });
+    expect(roster.map((m) => m.provider)).toEqual(["gemini", "openai", "anthropic"]);
+    for (const m of roster) expect(isReasoningModel(m.model)).toBe(false);
+  });
+
+  it("is null only when no provider is configured at all", () => {
+    expect(selectAnalysisModel({ gemini: false, openai: false, anthropic: false })).toBeNull();
+    for (const p of ["gemini", "openai", "anthropic"] as const) {
+      const providers = { gemini: false, openai: false, anthropic: false, [p]: true };
+      expect(selectAnalysisModel(providers)).not.toBeNull();
+    }
   });
 
   it("never returns a reasoning model for ANY provider combination", () => {

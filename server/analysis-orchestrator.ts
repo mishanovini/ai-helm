@@ -12,6 +12,7 @@ import { scanForSensitiveData } from "./dlp-scanner";
 import {
   selectOptimalModel,
   selectAnalysisModel,
+  getAnalysisModels,
   estimateCost,
   MODEL_CATALOG,
   AvailableProviders,
@@ -98,24 +99,18 @@ export async function runAnalysisJob(
       return;
     }
 
-    if (!analysisModel) {
-      console.warn(
-        "[analysis] Providers are configured but none offers a non-reasoning " +
-        "model for the analysis role — skipping LLM analysis (policy: analysis " +
-        "never runs on a reasoning model). Responses will use degraded routing."
-      );
-    }
+    // selectAnalysisModel is null only when NO provider is configured, which
+    // the availableModels check above already rejected. The null guards below
+    // remain as type-level defense.
 
     let analysisApiKey = analysisModel ? (apiKeys[analysisModel.provider] || '') : '';
 
-    // Fallback analysis models from other providers in case the primary has a
-    // broken key. Same invariant: reasoning models are never eligible.
-    const analysisFallbacks = MODEL_CATALOG
-      .filter(m =>
-        providers[m.provider]
-        && !isReasoningModel(m.model)
-        && (!analysisModel || m.provider !== analysisModel.provider))
-      .sort((a, b) => (a.costTier === "ultra-low" ? -1 : a.costTier === "low" ? 0 : 1));
+    // Cross-provider failover for the analysis role: the OTHER providers'
+    // designated fast models, in roster order. Every provider has one
+    // (operator directive) — a failing primary switches provider, it never
+    // widens to a reasoning model or the generation catalog.
+    const analysisFallbacks = getAnalysisModels(providers)
+      .filter(m => !analysisModel || m.provider !== analysisModel.provider);
 
     // ========================================================================
     // Phase 0: DLP Scan — detect sensitive data before sending to LLMs
