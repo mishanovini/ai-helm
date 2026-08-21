@@ -1,0 +1,9 @@
+{
+  "hostname": "Mishas-MacBook-Air.local",
+  "iso_timestamp": "2026-08-21T02:11:15Z",
+  "working_directory": "/Users/misha/dev/Personal/ai-helm",
+  "current_branch": "main",
+  "git_remote_url": "https://github.com/mishanovini/ai-helm.git",
+  "uncommitted_changes": false,
+  "worktrees": [{"path":"/Users/misha/dev/Personal/ai-helm","branch":"main"}]
+}
